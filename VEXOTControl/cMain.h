@@ -44,8 +44,7 @@
 #include "cSettings.h"
 #include "Ketek.h"
 #include "AppLog.h"
-
-#include "src/img/logo.xpm"
+#include "ScanExplorer.h"
 
 #define MAJOR_VERSION 3
 #define MINOR_VERSION 0
@@ -65,6 +64,7 @@ namespace MainFrameVariables
 	{
 		/* Menu Bar */
 		MENUBAR_FILE_OPEN,
+		MENUBAR_FILE_SCAN_EXPLORER,
 		MENUBAR_FILE_QUIT,
 		MENUBAR_EDIT_SETTINGS,
 		MENUBAR_TOOLS_CROSSHAIR,
@@ -597,6 +597,7 @@ private:
 
 
 	auto OnEnableDarkMode(wxCommandEvent& evt) -> void;
+	auto OnOpenScanExplorer(wxCommandEvent& evt) -> void;
 
 	void UnCheckAllTools();
 	/* ProgressBar */
@@ -991,6 +992,8 @@ private:
 	/* Appearance Colors */
 	wxColour m_DefaultAppearanceColor = wxColour(230, 230, 230);
 	wxColour m_DarkModeAppearanceColor = wxColour(70, 70, 70);
+
+	wxWeakRef<ScanExplorerFrame> m_ScanExplorer{};
 
 	wxColour m_DefaultWidgetsColor = wxColour(50, 130, 246);
 

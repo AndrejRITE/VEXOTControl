@@ -439,3 +439,53 @@ auto cMain::OfferMoveToBestPosition(const MainFrameVariables::MeasurementSummary
 		true
 	);
 }
+
+auto cMain::OnOpenScanExplorer(wxCommandEvent& WXUNUSED(evt)) -> void
+{
+	if (m_ScanExplorer)
+	{
+		m_ScanExplorer->Show();
+		m_ScanExplorer->Raise();
+		return;
+	}
+
+	const bool darkMode = m_MenuBar->menu_window->IsChecked(MainFrameVariables::ID::MENUBAR_WINDOW_ENABLE_DARK_MODE);
+
+	// Moves only when nothing else drives the stages, and only axes that
+	// have a motor; refreshes all position fields afterwards.
+	auto moveRequest = [this](int axisNumber, double position, wxString& reason) -> bool
+		{
+			if (axisNumber < SettingsVariables::DETECTOR_X || axisNumber > SettingsVariables::AUX_X)
+			{
+				reason = "The scanned axis is not known.";
+				return false;
+			}
+			if (IsBackgroundWorkRunning())
+			{
+				reason = "A measurement, capture or stage move is running. Try again when it has finished.";
+				return false;
+			}
+			if (!m_Settings || !m_Settings->MotorHasSerialNumber(axisNumber))
+			{
+				reason = "No motor is assigned to this axis in the current workstation.";
+				return false;
+			}
+
+			auto* settings = m_Settings.get();
+			const int motorId = axisNumber;
+			const float target = static_cast<float>(position);
+			AppLog::Info("ScanExplorer", "Move axis " + std::to_string(axisNumber) + " to fitted centre " + std::to_string(position));
+			LaunchMotorMove(nullptr, false, [settings, motorId, target]() { return settings->GoToAbsPos(motorId, target); }, true);
+			return true;
+		};
+
+	auto* frame = new ScanExplorerFrame(this, darkMode, std::move(moveRequest));
+	m_ScanExplorer = frame;
+
+	wxString folder = m_OutDirTextCtrl ? m_OutDirTextCtrl->GetValue() : wxString{};
+	if (folder.IsEmpty() || !wxDir::Exists(folder))
+		folder = wxGetCwd();
+
+	frame->Show();
+	frame->OpenFolder(folder);
+}

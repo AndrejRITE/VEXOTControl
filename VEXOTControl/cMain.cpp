@@ -4,6 +4,7 @@
 
 wxBEGIN_EVENT_TABLE(cMain, wxFrame)
 EVT_MENU(MainFrameVariables::ID::MENUBAR_FILE_OPEN, cMain::OnOpenMCAFile)
+EVT_MENU(MainFrameVariables::ID::MENUBAR_FILE_SCAN_EXPLORER, cMain::OnOpenScanExplorer)
 EVT_CLOSE(cMain::OnExit)
 EVT_MENU(MainFrameVariables::ID::MENUBAR_FILE_QUIT, cMain::OnExit)
 EVT_MENU(MainFrameVariables::ID::RIGHT_DEVICE_SINGLE_SHOT_BTN, cMain::OnSingleShotCameraImage)
@@ -255,6 +256,34 @@ void cMain::CreateMenuBarOnFrame()
 			{
 				wxVector<wxBitmap> bitmaps;
 				auto bitmap = wxART_FILE_OPEN;
+				auto client = wxART_CLIENT_MATERIAL_ROUND;
+
+				for (auto i = 0; i < 3; ++i)
+					bitmaps.push_back(
+						wxMaterialDesignArtProvider::GetBitmap
+						(
+							bitmap,
+							client,
+							wxSize(bmpSize.GetWidth() + i * bmpSize.GetWidth(), bmpSize.GetHeight() + i * bmpSize.GetHeight()),
+							color
+						)
+					);
+
+				item->SetBitmap(wxBitmapBundle::FromBitmaps(bitmaps));
+			}
+
+			m_MenuBar->menu_file->Append(item);
+		}
+
+		// Scan explorer
+		{
+			auto itemID = MainFrameVariables::MENUBAR_FILE_SCAN_EXPLORER;
+			auto item = new wxMenuItem(m_MenuBar->menu_file, itemID, wxT("Scan Explorer...	Ctrl+E"),
+				wxT("Look at a whole measurement: heatmap, element profiles and best-position fit"));
+
+			{
+				wxVector<wxBitmap> bitmaps;
+				auto bitmap = wxART_INSIGHTS;
 				auto client = wxART_CLIENT_MATERIAL_ROUND;
 
 				for (auto i = 0; i < 3; ++i)

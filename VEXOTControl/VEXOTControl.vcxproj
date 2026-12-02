@@ -169,6 +169,9 @@
     <ClInclude Include="..\include\MaterialDesign\wxSimpleIconsArt.hpp" />
     <ClInclude Include="cApp.h" />
     <ClInclude Include="cPreviewPanel.h" />
+    <ClInclude Include="ScanData.h" />
+    <ClInclude Include="GaussianFit.h" />
+    <ClInclude Include="ScanExplorer.h" />
     <ClInclude Include="cMain.h" />
     <ClInclude Include="cSettings.h" />
     <ClInclude Include="AppLog.h" />
@@ -192,6 +195,8 @@
     <ClCompile Include="..\include\MaterialDesign\wxSimpleIconsArt.cpp" />
     <ClCompile Include="cApp.cpp" />
     <ClCompile Include="cPreviewPanel.cpp" />
+    <ClCompile Include="ScanData.cpp" />
+    <ClCompile Include="ScanExplorer.cpp" />
     <ClCompile Include="cMain.cpp" />
     <ClCompile Include="cMainCapture.cpp" />
     <ClCompile Include="cMainMotors.cpp" />

@@ -64,6 +64,45 @@ auto WorkerThread::RunMeasurement() -> void
 	m_MeasurementGraphTxtFilePath = graphFileName + wxString(".txt");
 	m_MeasurementTimingFilePath = createFileName("measurement_timing") + wxString(".csv");
 
+	// Scan description for the scan explorer: which axis this is and how
+	// it was planned. The spectra themselves are the ktk_ files.
+	{
+		std::string axisName = AxisNameToString(m_FirstAxis->axis_number);
+		bool wordStart = true;
+		for (char& ch : axisName)
+		{
+			if (ch == ' ')
+				wordStart = true;
+			else
+			{
+				ch = wordStart ? ch : static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+				wordStart = false;
+			}
+		}
+
+		nlohmann::json description =
+		{
+			{ "format", "VEXOTControl measurement" },
+			{ "version", 1 },
+			{ "started", startTime.Format("%Y-%m-%dT%H:%M:%S").utf8_string() },
+			{ "axis",
+				{
+					{ "number", m_FirstAxis->axis_number },
+					{ "name", axisName },
+					{ "start", m_FirstAxis->start },
+					{ "step", m_FirstAxis->step },
+					{ "finish", m_FirstAxis->finish }
+				}
+			},
+			{ "exposure_s", m_ExposureTimeSeconds },
+			{ "points", m_FirstAxis->step_number }
+		};
+
+		std::string error{};
+		if (!FileUtils::WriteFileAtomically(std::filesystem::path((graphFileName + ".json").ToStdWstring()), description.dump(4), &error))
+			AppLog::Warning("Measurement", "Scan description not saved: " + error);
+	}
+
 	m_TimingLogStart = std::chrono::steady_clock::now();
 	OpenTimingLog();
 	LogTimingEvent(0, "measurement_started", 0.0,

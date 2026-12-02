@@ -2002,6 +2002,16 @@ auto cPreviewPanel::AddMarkerAtScreenX(double screenX) -> bool
 	return true;
 }
 
+void cPreviewPanel::SetMarkersKeV(const std::vector<double>& energiesKeV)
+{
+	m_Markers.clear();
+	for (const double energy : energiesKeV)
+		if (std::isfinite(energy) && energy >= 0.0 && m_Markers.size() < MaxMarkerCount)
+			m_Markers.push_back(energy);
+	std::sort(m_Markers.begin(), m_Markers.end());
+	ScheduleRefresh();
+}
+
 auto cPreviewPanel::FindMarkerNearScreenX(double screenX, double tolerancePixels) const -> int
 {
 	int best = -1;
