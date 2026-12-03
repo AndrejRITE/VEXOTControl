@@ -141,6 +141,9 @@ public:
 	void SetYCrossHairPosFromParentWindow(const int&) {}
 
 	auto SetBinSize(const double binSize) -> void;
+
+	// Replaces the markers (keV); a pair of markers shows as a region.
+	void SetMarkersKeV(const std::vector<double>& energiesKeV);
 	auto SetReferenceBinSize(const double binSize) -> void;
 
 	void SetHardEnergyRange(double minKeV, double maxKeV);

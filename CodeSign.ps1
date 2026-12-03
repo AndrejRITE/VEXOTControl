@@ -70,6 +70,12 @@ if (-not $signtool) {
 }
 
 $tenantId = "fffbbdfd-299d-49d6-ba56-a87bb9a3c67e"
+
+# RFC 3161 timestamp servers, tried in order on every signing attempt.
+$timestampServers = @(
+    "http://timestamp.acs.microsoft.com",
+    "http://timestamp.digicert.com"
+)
 $loginData = $null
 $credential = $null
 $connected = $false
@@ -113,16 +119,31 @@ try {
                 $connected = $true
             }
 
-            $signArguments = @(
-                "sign", "/v", "/debug", "/fd", "SHA256",
-                "/tr", "http://timestamp.acs.microsoft.com",
-                "/td", "SHA256",
-                "/dlib", $dlibPath,
-                "/dmdf", $metadataPath
-            ) + $filesToSign
+            # Try each timestamp server in turn. The Microsoft server is
+            # preferred, but it can be unreachable from some networks (for
+            # example a broken IPv6 route), so fall back to another RFC 3161
+            # timestamp authority instead of failing the whole attempt.
+            $signExitCode = 1
+            foreach ($timestampUrl in $timestampServers) {
+                Write-SigningLog "Signing with timestamp server: $timestampUrl"
 
-            & $signtoolPath @signArguments
-            $signExitCode = $LASTEXITCODE
+                $signArguments = @(
+                    "sign", "/v", "/debug", "/fd", "SHA256",
+                    "/tr", $timestampUrl,
+                    "/td", "SHA256",
+                    "/dlib", $dlibPath,
+                    "/dmdf", $metadataPath
+                ) + $filesToSign
+
+                & $signtoolPath @signArguments
+                $signExitCode = $LASTEXITCODE
+
+                if ($signExitCode -eq 0) {
+                    break
+                }
+
+                Write-SigningLog "signtool failed with exit code $signExitCode using timestamp server '$timestampUrl'."
+            }
 
             if ($signExitCode -eq 0) {
                 $allSignaturesValid = $true
@@ -145,7 +166,7 @@ try {
                 }
             }
             else {
-                Write-SigningLog "signtool failed with exit code $signExitCode."
+                Write-SigningLog "signtool failed with every timestamp server."
             }
         }
         catch {
