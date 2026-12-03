@@ -17,6 +17,9 @@
   - every section heading is  <h2><a name="id">...</a></h2>  (or h3); the
     contents tree and search are built from these. Keep ids stable: the
     program links to some of them (e.g. "scan-explorer").
+  - pictures: <img src="images/NAME.png"> with the file in help/images and
+    a matching line GUIDE_NAME_PNG RCDATA "help\\images\\NAME.png" in
+    VEXOTControl.rc (name in capitals, '.' and '-' as '_')
   - colours used (dark mode swaps them): headings #1F4E79, table header
     #E6EEF7, note #FFF4D6, tip #E7F5EA, warning #FDE7E7, keys #F2F2F2,
     table lines #C9D3DE, muted text #5A6270
@@ -53,14 +56,20 @@ and find the best position for each element separately.</p>
 <!-- ===================================================================== -->
 <h2><a name="overview"><font color="#1F4E79">The main window</font></a></h2>
 
-<p>The main window has four parts:</p>
+<p align="center"><img src="images/main_window.png" alt="Figure 1"><br>
+<font color="#5A6270"><i>Figure 1. The main window with a reference spectrum and eight markers (four regions).</i></font></p>
+
 <table cellpadding="6" cellspacing="1" border="0" bgcolor="#C9D3DE" width="100%">
-<tr><td bgcolor="#E6EEF7" width="22%"><b>Part</b></td><td bgcolor="#E6EEF7"><b>What it is for</b></td></tr>
-<tr><td bgcolor="#FFFFFF"><b>Menu bar</b></td><td bgcolor="#FFFFFF"><b>File</b> (open a reference spectrum, Scan Explorer, quit), <b>Edit</b> (single shot, live capture, measurement, Settings), <b>Tools</b> (cursor overlay), <b>Window</b> (maximize, dark mode) and <b>Help</b> (this guide, version, log folder).</td></tr>
-<tr><td bgcolor="#FFFFFF"><b>Spectrum plot</b></td><td bgcolor="#FFFFFF">The large area on the left. Shows the latest spectrum (<i>Captured</i>) and, optionally, a <i>Reference</i> spectrum loaded from a file. You can zoom, pan, place markers and label peaks. See <a href="#plot">The spectrum plot</a>.</td></tr>
-<tr><td bgcolor="#FFFFFF"><b>Right panel</b></td><td bgcolor="#FFFFFF">Three sections: <b>Motors</b> (move every axis), <b>Detector</b> (exposure, energy range, single shot, live capture) and <b>Measurement</b> (output folder and scan). The panel can be made wider or narrower by dragging its left edge.</td></tr>
-<tr><td bgcolor="#FFFFFF"><b>Status bar</b></td><td bgcolor="#FFFFFF">Along the bottom: the plot readout under the mouse, what the program is doing, whether the detector is connected, and how many motors are connected. See <a href="#status">Status indicators</a>.</td></tr>
+<tr><td bgcolor="#E6EEF7" width="26%"><b>Part</b></td><td bgcolor="#E6EEF7"><b>What it is for</b></td></tr>
+<tr><td bgcolor="#FFFFFF"><font color="#B36B00"><b>(1)</b></font> <b>Menu bar</b></td><td bgcolor="#FFFFFF"><b>File</b> (open a reference spectrum, Scan Explorer, quit), <b>Edit</b> (single shot, live capture, measurement, Settings), <b>Tools</b> (cursor overlay), <b>Window</b> (maximize, dark mode) and <b>Help</b> (this guide, version, log folder).</td></tr>
+<tr><td bgcolor="#FFFFFF"><font color="#B36B00"><b>(2)</b></font> <b>Plot header</b></td><td bgcolor="#FFFFFF">Total counts of the captured and reference spectra, the strongest peak, frame rate and detector temperatures.</td></tr>
+<tr><td bgcolor="#FFFFFF"><font color="#B36B00"><b>(3)</b></font> <b>Spectrum plot</b></td><td bgcolor="#FFFFFF">Shows the latest spectrum (<i>Captured</i>) and, optionally, a <i>Reference</i> spectrum loaded from a file. You can zoom, pan, place markers and label peaks. See <a href="#plot">The spectrum plot</a>.</td></tr>
+<tr><td bgcolor="#FFFFFF"><font color="#B36B00"><b>(4)</b></font> <b>Motors</b></td><td bgcolor="#FFFFFF">Move every axis. See <a href="#motors">Moving the stages</a>.</td></tr>
+<tr><td bgcolor="#FFFFFF"><font color="#B36B00"><b>(5)</b></font> <b>Detector</b></td><td bgcolor="#FFFFFF">Exposure, energy range, single shot and live capture. See <a href="#detector">Recording spectra</a>.</td></tr>
+<tr><td bgcolor="#FFFFFF"><font color="#B36B00"><b>(6)</b></font> <b>Measurement</b></td><td bgcolor="#FFFFFF">Output folder and scan settings. See <a href="#measurement">Running a measurement</a>.</td></tr>
+<tr><td bgcolor="#FFFFFF"><font color="#B36B00"><b>(7)</b></font> <b>Status bar</b></td><td bgcolor="#FFFFFF">The plot readout under the mouse, what the program is doing, and whether the detector and motors are connected. See <a href="#status">Status indicators</a>.</td></tr>
 </table>
+<p>The right panel (4&ndash;6) can be made wider or narrower by dragging its left edge.</p>
 
 <p>Controls that can't be used right now are greyed out. For example, <b>Start measurement</b> stays grey until the
 detector is connected, an existing output folder is chosen and at least one motor is found. Hover over any control
@@ -90,6 +99,9 @@ to see a short explanation.</p>
 <p>Every time the program starts it opens the <b>Settings</b> dialog. Nothing is connected until you press <b>OK</b>.
 You can open the dialog again later with <b>Edit &rarr; Settings</b> (<code>F6</code>), but not while a capture,
 measurement or motor move is running.</p>
+
+<p align="center"><img src="images/settings.png" alt="Figure 2"><br>
+<font color="#5A6270"><i>Figure 2. The Settings dialog. Here no motor was found (red), so the motors would be reconnected when OK is pressed.</i></font></p>
 
 <h3><a name="settings-connection"><font color="#1F4E79">Connection</font></a></h3>
 <ul>
@@ -126,6 +138,11 @@ If the connected detector has a different serial number from the one in the work
 <p>The <b>Motors</b> section has three groups &mdash; <b>Detector</b> (X, Y), <b>Optics</b> (X, Y, Z, Pitch, Yaw) and
 <b>Aux</b> (X). Click a group's title to fold it away. Each axis has one row:</p>
 
+<table cellpadding="0" cellspacing="0" border="0" width="100%"><tr>
+<td valign="top" width="300"><img src="images/right_panel.png" alt="Figure 3"><br><font color="#5A6270"><i>Figure 3. The right panel: Motors, Detector and Measurement. Greyed rows have no motor connected.</i></font></td>
+<td valign="top">&nbsp;&nbsp;</td>
+<td valign="top">
+
 <table cellpadding="6" cellspacing="1" border="0" bgcolor="#C9D3DE" width="100%">
 <tr><td bgcolor="#E6EEF7" width="24%"><b>Column / button</b></td><td bgcolor="#E6EEF7"><b>What it does</b></td></tr>
 <tr><td bgcolor="#FFFFFF"><b>Position</b></td><td bgcolor="#FFFFFF">The position reported by the motor controller, in mm (in the stage's own units for Pitch and Yaw). Shows <i>moving</i> during a move and <i>-</i> when the axis has no motor.</td></tr>
@@ -136,7 +153,8 @@ If the connected detector has a different serial number from the one in the work
 <tr><td bgcolor="#FFFFFF"><b>Home</b> button</td><td bgcolor="#FFFFFF">Moves to the motor's reference position and sets it as zero.</td></tr>
 </table>
 
-<p><b>Stop all motors</b> (the large red button at the top of the section) stops every motor immediately.</p>
+<p><b>Stop all motors</b> (the large red button at the top of the section) stops every motor immediately. It appears as soon as at least one motor is connected.</p>
+</td></tr></table>
 
 <h3><a name="motors-rules"><font color="#1F4E79">How moves behave</font></a></h3>
 <ul>
@@ -212,6 +230,11 @@ If the connected detector has a different serial number from the one in the work
 
 <p>The plot shows counts against energy (keV). The header above it shows the total counts (&Sigma;) and the strongest peak of the captured spectrum, the reference spectrum's total, the frame rate during live capture or measurement, and the SDD and board temperatures. The cursor readout box follows the mouse; switch it off with <b>Tools &rarr; Cursor Overlay</b>.</p>
 
+<p align="center"><img src="images/spectrum_plot.png" alt="Figure 4"><br>
+<font color="#5A6270"><i>Figure 4. Captured spectrum (green) with a reference (red) recorded at another stage position, peak labels on, and one region (M1&ndash;M2) over the 2 keV line showing its total and net counts.</i></font></p>
+
+<p>The picture shows why a reference is useful: at this position the Ni L line (0.83 keV) is strong and the 2 keV line weak; in the reference, recorded 0.6 mm away, it is the other way round.</p>
+
 <h3><a name="plot-mouse"><font color="#1F4E79">Mouse</font></a></h3>
 <table cellpadding="6" cellspacing="1" border="0" bgcolor="#C9D3DE" width="100%">
 <tr><td bgcolor="#E6EEF7" width="28%"><b>Action</b></td><td bgcolor="#E6EEF7"><b>Result</b></td></tr>
@@ -261,6 +284,20 @@ suggestion &mdash; check them against what you expect in the sample.</p>
 <p>Open it with <b>File &rarr; Scan Explorer...</b> (<code>Ctrl+E</code>). It shows a whole measurement at once and
 finds the best position <b>for one element line</b> by fitting a peak (a Gaussian) to all points of the scan &mdash;
 more precise than picking the single best point, and not misled by other elements or by the background.</p>
+
+<p align="center"><img src="images/scan_explorer.png" alt="Figure 5"><br>
+<font color="#5A6270"><i>Figure 5. The Scan Explorer with a 21-point scan of Optics X. The band over the Ni L line peaks at +0.231 mm.</i></font></p>
+
+<table cellpadding="6" cellspacing="1" border="0" bgcolor="#C9D3DE" width="100%">
+<tr><td bgcolor="#E6EEF7" width="26%"><b>Part</b></td><td bgcolor="#E6EEF7"><b>What it is for</b></td></tr>
+<tr><td bgcolor="#FFFFFF"><font color="#B36B00"><b>(1)</b></font> <b>Scan</b></td><td bgcolor="#FFFFFF">Which measurement to look at, and whether to follow a running one. <a href="#explorer-open">More</a></td></tr>
+<tr><td bgcolor="#FFFFFF"><font color="#B36B00"><b>(2)</b></font> <b>Heatmap</b></td><td bgcolor="#FFFFFF">All spectra of the scan: one row per position. The white lines are the energy band, the white box the selected point. <a href="#explorer-heatmap">More</a></td></tr>
+<tr><td bgcolor="#FFFFFF"><font color="#B36B00"><b>(3)</b></font> <b>Band</b></td><td bgcolor="#FFFFFF">The element line or energy range to follow. <a href="#explorer-band">More</a></td></tr>
+<tr><td bgcolor="#FFFFFF"><font color="#B36B00"><b>(4)</b></font> <b>Profile</b></td><td bgcolor="#FFFFFF">Count rate in the band at every position (blue) and the fitted peak (orange). <a href="#explorer-fit">More</a></td></tr>
+<tr><td bgcolor="#FFFFFF"><font color="#B36B00"><b>(5)</b></font> <b>Result</b></td><td bgcolor="#FFFFFF">Fitted best position with its uncertainty, width and fit quality.</td></tr>
+<tr><td bgcolor="#FFFFFF"><font color="#B36B00"><b>(6)</b></font> <b>Move</b></td><td bgcolor="#FFFFFF">Moves the scanned axis to the fitted position, after you confirm. <a href="#explorer-move">More</a></td></tr>
+<tr><td bgcolor="#FFFFFF"><font color="#B36B00"><b>(7)</b></font> <b>Spectrum</b></td><td bgcolor="#FFFFFF">The selected point's spectrum, with the band edges as markers. Click a row of the heatmap or a point of the profile to change it.</td></tr>
+</table>
 
 <h3><a name="explorer-open"><font color="#1F4E79">Choosing a scan</font></a></h3>
 <ul>
@@ -420,6 +457,7 @@ written to the log (<b>Help &rarr; Open Log Folder</b>).</p>
 <tr><td bgcolor="#FFFFFF"><b>Workstation</b></td><td bgcolor="#FFFFFF">A set-up definition: which motor drives each axis and which detector is used.</td></tr>
 </table>
 
+<p><font color="#5A6270">The pictures in this guide were taken from VEXOTControl 3.0; the Scan Explorer and plot examples use a demonstration scan.</font></p>
 <p><font color="#5A6270">&copy; Rigaku Innovative Technologies Europe s.r.o. &middot; This guide is built into VEXOTControl and works without an internet connection.</font></p>
 
 </body>

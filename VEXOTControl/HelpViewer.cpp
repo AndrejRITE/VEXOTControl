@@ -10,10 +10,15 @@
 #include "wx/treectrl.h"
 #include "wx/weakref.h"
 #include "wx/regex.h"
+#include "wx/fs_mem.h"
+#include "wx/filesys.h"
 
 #include <windows.h>
 
 #include <algorithm>
+#include <map>
+#include <set>
+#include <string>
 #include <vector>
 
 namespace
@@ -57,6 +62,129 @@ namespace
 	}
 
 	// Headings look like <h2><a name="id">Title</a></h2> (h2 and h3)
+	/* Pictures: <img src="images/NAME.png"> in the guide. Each one is the
+	   RCDATA resource GUIDE_<NAME>_PNG (see VEXOTControl.rc), or, in a
+	   development build without it, help/images/NAME.png. */
+
+	auto ResourceBytes(const wchar_t* name) -> std::string
+	{
+		if (HRSRC resource = ::FindResourceW(nullptr, name, MAKEINTRESOURCEW(10) /* RT_RCDATA */))
+		{
+			if (HGLOBAL handle = ::LoadResource(nullptr, resource))
+			{
+				const auto* data = static_cast<const char*>(::LockResource(handle));
+				const DWORD size = ::SizeofResource(nullptr, resource);
+				if (data && size > 0)
+					return std::string(data, size);
+			}
+		}
+		return {};
+	}
+
+	auto ImageResourceName(const wxString& file) -> wxString
+	{
+		wxString name = "GUIDE_";
+		for (const auto ch : file.Upper())
+			name += wxIsalnum(ch) ? wxString(ch) : wxString("_");
+		return name;
+	}
+
+	auto LoadImageBytes(const wxString& file) -> std::string
+	{
+		std::string bytes = ResourceBytes(ImageResourceName(file).wc_str());
+		if (!bytes.empty())
+			return bytes;
+
+		const wxString exeFolder = wxFileName(wxStandardPaths::Get().GetExecutablePath()).GetPath();
+		for (const wxString& folder : { exeFolder + "\\help", wxGetCwd() + "\\help" })
+		{
+			const wxString path = folder + "\\images\\" + file;
+			wxFile in;
+			if (wxFileExists(path) && in.Open(path))
+			{
+				bytes.resize(static_cast<std::size_t>(in.Length()));
+				if (in.Read(bytes.data(), bytes.size()) == static_cast<ssize_t>(bytes.size()))
+					return bytes;
+			}
+		}
+		return {};
+	}
+
+	auto ImageFiles(const wxString& html) -> std::vector<wxString>
+	{
+		std::vector<wxString> files{};
+		const wxString prefix = "src=\"images/";
+		for (size_t pos = html.find(prefix); pos != wxString::npos; pos = html.find(prefix, pos + 1))
+		{
+			const size_t start = pos + prefix.length();
+			const size_t end = html.find('"', start);
+			if (end == wxString::npos)
+				break;
+			const wxString file = html.Mid(start, end - start);
+			if (std::find(files.begin(), files.end(), file) == files.end())
+				files.push_back(file);
+		}
+		return files;
+	}
+
+	auto ImageSizes() -> std::map<wxString, wxSize>&
+	{
+		static std::map<wxString, wxSize> sizes{};
+		return sizes;
+	}
+
+	// Gives every picture a size: its own pixels at this display scale (so
+	// it stays sharp), but no wider than maxWidth (DIP), keeping its shape.
+	auto WithImageSizes(wxString html, double maxWidth, double scale) -> wxString
+	{
+		for (const auto& [file, natural] : ImageSizes())
+		{
+			if (natural.x <= 0 || natural.y <= 0)
+				continue;
+			const double width = std::max(120.0, std::min(natural.x / std::max(1.0, scale), maxWidth));
+			const double height = width * natural.y / natural.x;
+			const wxString src = "src=\"memory:vexot_guide/" + file + "\"";
+			html.Replace(src, src + wxString::Format(" width=\"%d\" height=\"%d\"", static_cast<int>(width), static_cast<int>(height)));
+		}
+		return html;
+	}
+
+	// Points the pictures at in-memory copies (memory:vexot_guide/NAME)
+	auto WithMemoryImages(wxString html) -> wxString
+	{
+		static bool handlerAdded = false;
+		static std::set<wxString> added{};
+		if (!handlerAdded)
+		{
+			wxFileSystem::AddHandler(new wxMemoryFSHandler);
+			handlerAdded = true;
+		}
+
+		for (const auto& file : ImageFiles(html))
+		{
+			if (!added.count(file))
+			{
+				const std::string bytes = LoadImageBytes(file);
+				if (bytes.empty())
+					continue;
+				wxMemoryFSHandler::AddFileWithMimeType("vexot_guide/" + file, bytes.data(), bytes.size(), "image/png");
+				added.insert(file);
+
+				if (bytes.size() > 24 && bytes.compare(1, 3, "PNG") == 0)
+				{
+					const auto be32 = [&](std::size_t at)
+						{
+							return (static_cast<unsigned char>(bytes[at]) << 24) | (static_cast<unsigned char>(bytes[at + 1]) << 16)
+								| (static_cast<unsigned char>(bytes[at + 2]) << 8) | static_cast<unsigned char>(bytes[at + 3]);
+						};
+					ImageSizes()[file] = wxSize(be32(16), be32(20));
+				}
+			}
+			html.Replace("src=\"images/" + file + "\"", "src=\"memory:vexot_guide/" + file + "\"");
+		}
+		return html;
+	}
+
 	// Comments removed (the guide's editing notes contain example headings)
 	auto WithoutComments(const wxString& html) -> wxString
 	{
@@ -171,7 +299,7 @@ namespace
 			: wxFrame(parent, wxID_ANY, "VEXOTControl User Guide", wxDefaultPosition, wxDefaultSize, wxDEFAULT_FRAME_STYLE),
 			m_Dark(darkMode)
 		{
-			m_Source = UserGuide::LoadHtml();
+			m_Source = WithMemoryImages(UserGuide::LoadHtml());
 			if (m_Source.IsEmpty())
 				m_Source = "<html><body><h2>The user guide is missing</h2><p>This build of VEXOTControl doesn't contain the user guide.</p></body></html>";
 
@@ -244,7 +372,9 @@ namespace
 			Bind(wxEVT_MENU, [this](wxCommandEvent&) { m_Search->SetFocus(); m_Search->SelectAll(); }, wxID_FIND);
 
 			ApplyTextSize();
-			m_Html->SetPage(ApplyColours(m_Source, m_Dark));
+			m_Html->Bind(wxEVT_SIZE, [this](wxSizeEvent& e) { e.Skip(); CallAfter([this] { RefitImages(); }); });
+
+			ShowPage();
 			FillTree();
 
 			SetSize(FromDIP(wxSize(1100, 800)));
@@ -256,6 +386,8 @@ namespace
 			if (anchor.IsEmpty())
 				return;
 			m_Html->ScrollToAnchor(anchor);
+			m_LastAnchor = anchor;
+			m_LastAnchorViewY = m_Html->GetViewStart().y;
 			SelectInTree(anchor);
 		}
 
@@ -335,6 +467,8 @@ namespace
 				if (item == evt.GetItem())
 				{
 					m_Html->ScrollToAnchor(anchor);
+					m_LastAnchor = anchor;
+					m_LastAnchorViewY = m_Html->GetViewStart().y;
 					return;
 				}
 			}
@@ -354,10 +488,59 @@ namespace
 		void ChangeTextSize(int step)
 		{
 			m_TextSize = std::clamp(m_TextSize + step, 8, 18);
-			const int y = m_Html->GetViewStart().y;
 			ApplyTextSize();
-			m_Html->SetPage(ApplyColours(m_Source, m_Dark));
-			m_Html->Scroll(0, y);
+			RelayoutKeepingPlace();
+		}
+
+		// Room for a picture on the page, in DIP
+		auto AvailableImageWidth() const -> double
+		{
+			const double scale = std::max(1.0, m_Html->GetDPIScaleFactor());
+			return std::max(200.0, m_Html->GetClientSize().x / scale - 2 * 14 - 24);
+		}
+
+		void ShowPage()
+		{
+			m_ShownImageWidth = AvailableImageWidth();
+			m_Html->SetPage(WithImageSizes(ApplyColours(m_Source, m_Dark), m_ShownImageWidth, m_Html->GetDPIScaleFactor()));
+		}
+
+		// After a resize: re-lay the page if the pictures would get a different size
+		void RefitImages()
+		{
+			double widest = 0.0;
+			for (const auto& [file, natural] : ImageSizes())
+				widest = std::max(widest, natural.x / std::max(1.0, m_Html->GetDPIScaleFactor()));
+
+			const double now = std::min(widest, AvailableImageWidth());
+			const double before = std::min(widest, m_ShownImageWidth);
+			if (std::abs(now - before) < 8.0)
+				return;
+
+			RelayoutKeepingPlace();
+		}
+
+		// Re-lays the page and keeps the reader at the same place: at the
+		// section they jumped to (if they haven't scrolled since), otherwise
+		// at the same fraction of the page.
+		void RelayoutKeepingPlace()
+		{
+			const int y = m_Html->GetViewStart().y;
+			const int oldHeight = std::max(1, m_Html->GetVirtualSize().y);
+			const bool atAnchor = !m_LastAnchor.IsEmpty() && y == m_LastAnchorViewY;
+
+			ShowPage();
+
+			if (atAnchor)
+			{
+				m_Html->ScrollToAnchor(m_LastAnchor);
+				m_LastAnchorViewY = m_Html->GetViewStart().y;
+			}
+			else
+			{
+				const double fraction = static_cast<double>(y) / oldHeight;
+				m_Html->Scroll(0, static_cast<int>(fraction * m_Html->GetVirtualSize().y));
+			}
 		}
 
 		void ApplyTextSize()
@@ -370,17 +553,31 @@ namespace
 			wxHtmlEasyPrinting printer("VEXOTControl User Guide", this);
 			printer.SetFonts("Segoe UI", "Consolas");
 			printer.SetFooter("<p align=\"right\"><font size=\"2\">VEXOTControl User Guide - page @PAGENUM@ of @PAGESCNT@</font></p>");
-			printer.PrintText(ApplyColours(m_Source, false));
+			printer.PrintText(WithImageSizes(ApplyColours(m_Source, false), 620.0, 1.0));
 		}
 
 		void OpenInBrowser()
 		{
-			wxString html = ApplyColours(m_Source, false);
+			wxString html = ApplyColours(UserGuide::LoadHtml(), false);
 			html.Replace("</head>",
 				"<style>body{font-family:'Segoe UI',sans-serif;max-width:60em;margin:2em auto;padding:0 1em;line-height:1.45}"
-				"table{border-collapse:collapse}td,th{vertical-align:top}code,kbd{font-family:Consolas,monospace}</style></head>", false);
+				"table{border-collapse:collapse}td,th{vertical-align:top}img{max-width:100%;height:auto}code,kbd{font-family:Consolas,monospace}</style></head>", false);
 
 			const wxString path = wxFileName(wxStandardPaths::Get().GetTempDir(), "VEXOTControl_UserGuide.html").GetFullPath();
+
+			// Pictures go to VEXOTControl_UserGuide_images next to it
+			const wxString imageFolder = wxFileName(wxStandardPaths::Get().GetTempDir(), "VEXOTControl_UserGuide_images").GetFullPath();
+			const auto images = ImageFiles(html);
+			if (!images.empty() && !wxDirExists(imageFolder))
+				wxFileName::Mkdir(imageFolder, wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
+			for (const auto& file : images)
+			{
+				const std::string bytes = LoadImageBytes(file);
+				wxFile out;
+				if (!bytes.empty() && out.Create(imageFolder + "\\" + file, true))
+					out.Write(bytes.data(), bytes.size());
+			}
+			html.Replace("src=\"images/", "src=\"VEXOTControl_UserGuide_images/");
 			wxFile file;
 			const wxScopedCharBuffer utf8 = html.utf8_str();
 			if (!file.Create(path, true) || !file.Write(utf8.data(), utf8.length()))
@@ -398,6 +595,9 @@ namespace
 		std::vector<std::pair<wxTreeItemId, wxString>> m_ItemAnchors{};
 		bool m_Updating{ false };
 		int m_TextSize{ 11 };
+		double m_ShownImageWidth{ 0.0 };
+		wxString m_LastAnchor{};
+		int m_LastAnchorViewY{ -1 };
 
 		wxSearchCtrl* m_Search{};
 		wxStaticText* m_SearchInfo{};
