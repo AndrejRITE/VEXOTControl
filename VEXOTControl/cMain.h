@@ -71,6 +71,7 @@ namespace MainFrameVariables
 		MENUBAR_TOOLS_CURSOR_OVERLAY,
 		MENUBAR_WINDOW_FULLSCREEN,
 		MENUBAR_WINDOW_ENABLE_DARK_MODE,
+		MENUBAR_HELP_USER_GUIDE,
 		MENUBAR_HELP_ABOUT,
 		MENUBAR_HELP_APPS_VERSION,
 		MENUBAR_HELP_OPEN_LOG_FOLDER,
@@ -598,6 +599,7 @@ private:
 
 	auto OnEnableDarkMode(wxCommandEvent& evt) -> void;
 	auto OnOpenScanExplorer(wxCommandEvent& evt) -> void;
+	auto OnOpenUserGuide(wxCommandEvent& evt) -> void;
 
 	void UnCheckAllTools();
 	/* ProgressBar */

@@ -172,6 +172,7 @@
     <ClInclude Include="ScanData.h" />
     <ClInclude Include="GaussianFit.h" />
     <ClInclude Include="ScanExplorer.h" />
+    <ClInclude Include="HelpViewer.h" />
     <ClInclude Include="cMain.h" />
     <ClInclude Include="cSettings.h" />
     <ClInclude Include="AppLog.h" />
@@ -197,6 +198,7 @@
     <ClCompile Include="cPreviewPanel.cpp" />
     <ClCompile Include="ScanData.cpp" />
     <ClCompile Include="ScanExplorer.cpp" />
+    <ClCompile Include="HelpViewer.cpp" />
     <ClCompile Include="cMain.cpp" />
     <ClCompile Include="cMainCapture.cpp" />
     <ClCompile Include="cMainMotors.cpp" />
