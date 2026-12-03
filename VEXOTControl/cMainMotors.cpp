@@ -1,5 +1,6 @@
 // cMain: motor control - moves on a background thread, stop, positions.
 #include "cMain.h"
+#include "HelpViewer.h"
 
 void cMain::UpdateStagePositions()
 {
@@ -488,4 +489,9 @@ auto cMain::OnOpenScanExplorer(wxCommandEvent& WXUNUSED(evt)) -> void
 
 	frame->Show();
 	frame->OpenFolder(folder);
+}
+
+auto cMain::OnOpenUserGuide(wxCommandEvent& WXUNUSED(evt)) -> void
+{
+	UserGuide::Show(this, m_MenuBar->menu_window->IsChecked(MainFrameVariables::ID::MENUBAR_WINDOW_ENABLE_DARK_MODE));
 }

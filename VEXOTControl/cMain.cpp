@@ -2,6 +2,8 @@
 
 #include "wx/collpane.h"
 
+#include "HelpViewer.h"
+
 wxBEGIN_EVENT_TABLE(cMain, wxFrame)
 EVT_MENU(MainFrameVariables::ID::MENUBAR_FILE_OPEN, cMain::OnOpenMCAFile)
 EVT_MENU(MainFrameVariables::ID::MENUBAR_FILE_SCAN_EXPLORER, cMain::OnOpenScanExplorer)
@@ -14,6 +16,7 @@ EVT_MENU(MainFrameVariables::ID::MENUBAR_WINDOW_ENABLE_DARK_MODE, cMain::OnEnabl
 EVT_MENU(MainFrameVariables::ID::MENUBAR_EDIT_SETTINGS, cMain::OnOpenSettings)
 EVT_MENU(MainFrameVariables::ID::MENUBAR_TOOLS_CURSOR_OVERLAY, cMain::OnCursorOverlayCheck)
 EVT_MENU(MainFrameVariables::ID::MENUBAR_WINDOW_FULLSCREEN, cMain::OnFullScreen)
+EVT_MENU(MainFrameVariables::ID::MENUBAR_HELP_USER_GUIDE, cMain::OnOpenUserGuide)
 EVT_MENU(MainFrameVariables::ID::MENUBAR_HELP_APPS_VERSION, cMain::OnApplicationVersion)
 EVT_MENU(MainFrameVariables::ID::MENUBAR_HELP_OPEN_LOG_FOLDER, cMain::OnOpenLogFolder)
 EVT_MAXIMIZE(cMain::OnMaximizeButton)
@@ -441,10 +444,38 @@ void cMain::CreateMenuBarOnFrame()
 
 	// Help Menu
 	{
+		// User guide (offline, compiled into the program)
+		{
+			auto itemID = MainFrameVariables::MENUBAR_HELP_USER_GUIDE;
+			auto item = new wxMenuItem(m_MenuBar->menu_help, itemID, wxT("User Guide\tF1"), wxT("How to use VEXOTControl - works offline"));
+
+			{
+				wxVector<wxBitmap> bitmaps;
+				auto bitmap = wxART_AUTO_STORIES;
+				auto client = wxART_CLIENT_MATERIAL_ROUND;
+
+				for (auto i = 0; i < 3; ++i)
+					bitmaps.push_back(
+						wxMaterialDesignArtProvider::GetBitmap
+						(
+							bitmap,
+							client,
+							wxSize(bmpSize.GetWidth() + i * bmpSize.GetWidth(), bmpSize.GetHeight() + i * bmpSize.GetHeight()),
+							color
+						)
+					);
+
+				item->SetBitmap(wxBitmapBundle::FromBitmaps(bitmaps));
+			}
+
+			m_MenuBar->menu_help->Append(item);
+			m_MenuBar->menu_help->AppendSeparator();
+		}
+
 		// About
 		{
 			auto itemID = MainFrameVariables::MENUBAR_HELP_ABOUT;
-			auto title = wxT("About ") + m_AppName + wxT("\tF1");
+			auto title = wxT("About ") + m_AppName;
 			auto item = new wxMenuItem(m_MenuBar->menu_help, itemID, title);
 
 			{

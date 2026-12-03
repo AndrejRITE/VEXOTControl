@@ -2,6 +2,7 @@
 
 #include "cPreviewPanel.h"
 #include "XRayLines.h"
+#include "HelpViewer.h"
 
 #include "wx/dcbuffer.h"
 #include "wx/dirdlg.h"
@@ -622,6 +623,10 @@ ScanExplorerFrame::ScanExplorerFrame(wxWindow* parent, bool darkMode, MoveReques
 	SetBackgroundColour(m_Palette.window);
 	BuildUi();
 
+	wxAcceleratorEntry helpKey(wxACCEL_NORMAL, WXK_F1, wxID_HELP);
+	SetAcceleratorTable(wxAcceleratorTable(1, &helpKey));
+	Bind(wxEVT_MENU, [this](wxCommandEvent&) { UserGuide::Show(this, m_Dark, "scan-explorer"); }, wxID_HELP);
+
 	m_FollowTimer.SetOwner(this);
 	Bind(wxEVT_TIMER, &ScanExplorerFrame::OnFollowTimer, this, m_FollowTimer.GetId());
 	m_FollowTimer.Start(2000);
@@ -670,6 +675,11 @@ void ScanExplorerFrame::BuildUi()
 		m_FollowCheck->SetValue(true);
 		m_FollowCheck->SetToolTip("Load new points while a measurement is running, and switch to a newly started scan");
 		row->Add(m_FollowCheck, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(12));
+
+		auto* help = new wxButton(root, wxID_HELP, "Help");
+		help->SetToolTip("How to read the heatmap and the fit (F1)");
+		help->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) { UserGuide::Show(this, m_Dark, "scan-explorer"); });
+		row->Add(help, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(12));
 
 		main->Add(row, 0, wxEXPAND | wxALL, gap);
 
