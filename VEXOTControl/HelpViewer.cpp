@@ -21,6 +21,8 @@
 #include <string>
 #include <vector>
 
+#include "src/img/logo.xpm"
+
 namespace
 {
 	struct Section
@@ -379,6 +381,8 @@ namespace
 
 			SetSize(FromDIP(wxSize(1100, 800)));
 			CentreOnScreen();
+
+			SetIcon(wxIcon(logo_xpm));
 		}
 
 		void GoTo(const wxString& anchor)

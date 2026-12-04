@@ -472,33 +472,33 @@ void cMain::CreateMenuBarOnFrame()
 			m_MenuBar->menu_help->AppendSeparator();
 		}
 
-		// About
-		{
-			auto itemID = MainFrameVariables::MENUBAR_HELP_ABOUT;
-			auto title = wxT("About ") + m_AppName;
-			auto item = new wxMenuItem(m_MenuBar->menu_help, itemID, title);
+		//// About
+		//{
+		//	auto itemID = MainFrameVariables::MENUBAR_HELP_ABOUT;
+		//	auto title = wxT("About ") + m_AppName;
+		//	auto item = new wxMenuItem(m_MenuBar->menu_help, itemID, title);
 
-			{
-				wxVector<wxBitmap> bitmaps;
-				auto bitmap = wxART_BOOK_QUESTION_MARK;
-				auto client = wxART_CLIENT_FLUENTUI_FILLED;
+		//	{
+		//		wxVector<wxBitmap> bitmaps;
+		//		auto bitmap = wxART_BOOK_QUESTION_MARK;
+		//		auto client = wxART_CLIENT_FLUENTUI_FILLED;
 
-				for (auto i = 0; i < 3; ++i)
-					bitmaps.push_back(
-						wxMaterialDesignArtProvider::GetBitmap
-						(
-							bitmap,
-							client,
-							wxSize(bmpSize.GetWidth() + i * bmpSize.GetWidth(), bmpSize.GetHeight() + i * bmpSize.GetHeight()),
-							color
-						)
-					);
+		//		for (auto i = 0; i < 3; ++i)
+		//			bitmaps.push_back(
+		//				wxMaterialDesignArtProvider::GetBitmap
+		//				(
+		//					bitmap,
+		//					client,
+		//					wxSize(bmpSize.GetWidth() + i * bmpSize.GetWidth(), bmpSize.GetHeight() + i * bmpSize.GetHeight()),
+		//					color
+		//				)
+		//			);
 
-				item->SetBitmap(wxBitmapBundle::FromBitmaps(bitmaps));
-			}
+		//		item->SetBitmap(wxBitmapBundle::FromBitmaps(bitmaps));
+		//	}
 
-			m_MenuBar->menu_help->Append(item);
-		}
+		//	m_MenuBar->menu_help->Append(item);
+		//}
 
 		// Application Version
 		{
