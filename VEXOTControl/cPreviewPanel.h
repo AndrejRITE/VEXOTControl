@@ -102,7 +102,9 @@ namespace PreviewPanelVariables
 //
 // Mouse: wheel = zoom energy, Shift+wheel = zoom counts, drag = pan,
 // Ctrl+drag = box zoom, click = add marker, double-click = reset view,
-// right-click = menu. Keys: Home = reset, L = log scale, P = peak labels,
+// right-click = menu. Overview strip on top: drag the window's edges to
+// set the visible range, drag inside it to move it, click outside it to
+// jump there, wheel = move left/right, Ctrl+wheel = zoom. Keys: Home = reset, L = log scale, P = peak labels,
 // F = fill, arrows = pan, +/- = zoom, Delete = clear markers.
 class cPreviewPanel final : public wxPanel
 {
@@ -254,6 +256,14 @@ private:
 	auto IsInsidePlot(const wxPoint& point) const -> bool;
 	auto IsInsideNavigator(const wxPoint& point) const -> bool;
 
+	/* Overview strip (navigator) */
+	enum class NavHit { None, Outside, Body, LeftEdge, RightEdge };
+	auto NavHitTest(const wxPoint& point) const -> NavHit;
+	auto NavXToEnergy(double screenX) const -> double;
+	auto EnergyToNavX(double energyKeV) const -> double;
+	auto ShiftViewKeV(double deltaKeV) -> bool;
+	auto UpdateNavigatorCursor(const wxPoint& point) -> void;
+
 	/* Rendering */
 	void OnPaint(wxPaintEvent& evt);
 	void OnSize(wxSizeEvent& evt);
@@ -346,11 +356,16 @@ private:
 	wxPoint m_CursorPos{ -1, -1 };
 	bool m_CursorInside{ false };
 	bool m_RenderCursorOverlay{ false };
-	enum class DragMode { None, Pending, Pan, BoxZoom, Navigator };
+	enum class DragMode { None, Pending, Pan, BoxZoom, NavMove, NavLeftEdge, NavRightEdge };
 	DragMode m_DragMode{ DragMode::None };
 	wxPoint m_DragStart{};
 	wxPoint m_LastMousePos{};
 	static constexpr int ClickDragThresholdPixels = 4;
+	// Energy between the grab point and the window's left edge while the
+	// navigator window is being moved.
+	double m_NavGrabOffsetKeV{ 0.0 };
+	NavHit m_NavHover{ NavHit::None };
+	wxStockCursor m_ActiveCursor{ wxCURSOR_ARROW };
 
 	/* Markers (energies in keV) */
 	static constexpr std::size_t MaxMarkerCount = 10;

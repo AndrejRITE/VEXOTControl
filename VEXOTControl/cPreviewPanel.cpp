@@ -735,7 +735,9 @@ auto cPreviewPanel::ComputeLayout(const wxSize& size, double scale, bool forExpo
 	const double bottomAxis = 48.0 * s;
 	const double right = 16.0 * s;
 
-	const bool showNavigator = !forExport && PrimarySeries() && HasCustomizedXDomain();
+	// Always shown with data: it is where the visible range is set by
+	// dragging, so it must not disappear when the range becomes the full one.
+	const bool showNavigator = !forExport && PrimarySeries();
 	const double navigatorHeight = showNavigator ? 36.0 * s : 0.0;
 
 	layout.header = wxRect2DDouble(margin, margin, std::max(0.0, w - 2.0 * margin), headerHeight);
@@ -813,6 +815,105 @@ auto cPreviewPanel::IsInsideNavigator(const wxPoint& point) const -> bool
 {
 	return m_ViewInitialized && m_Layout.navigator.m_width > 0.0 &&
 		m_Layout.navigator.Contains(wxPoint2DDouble(point.x, point.y));
+}
+
+auto cPreviewPanel::NavXToEnergy(double screenX) const -> double
+{
+	const auto inner = NavigatorInner();
+	if (inner.m_width <= 0.0)
+		return m_View.xMin;
+
+	return (screenX - inner.m_x) / inner.m_width * DomainMaxKeV();
+}
+
+auto cPreviewPanel::EnergyToNavX(double energyKeV) const -> double
+{
+	const auto inner = NavigatorInner();
+	const double domain = DomainMaxKeV();
+	if (domain <= 0.0)
+		return inner.m_x;
+
+	return inner.m_x + energyKeV / domain * inner.m_width;
+}
+
+auto cPreviewPanel::NavHitTest(const wxPoint& point) const -> NavHit
+{
+	if (!IsInsideNavigator(point))
+		return NavHit::None;
+
+	const double x = point.x;
+	const double left = EnergyToNavX(m_View.xMin);
+	const double right = EnergyToNavX(m_View.xMax);
+
+	// Edges can be grabbed a few pixels either side; on a narrow window the
+	// inner part of the grab zone shrinks so the middle third still moves it.
+	const double grab = Px(7.0);
+	const double inward = std::min(grab, std::max(0.0, right - left) / 3.0);
+
+	const bool nearLeft = x >= left - grab && x <= left + inward;
+	const bool nearRight = x >= right - inward && x <= right + grab;
+
+	if (nearLeft && nearRight)
+		return std::abs(x - left) <= std::abs(x - right) ? NavHit::LeftEdge : NavHit::RightEdge;
+	if (nearLeft)
+		return NavHit::LeftEdge;
+	if (nearRight)
+		return NavHit::RightEdge;
+	if (x > left && x < right)
+		return NavHit::Body;
+
+	return NavHit::Outside;
+}
+
+auto cPreviewPanel::ShiftViewKeV(double deltaKeV) -> bool
+{
+	if (!m_ViewInitialized || deltaKeV == 0.0)
+		return false;
+
+	const double before = m_View.xMin;
+	m_View.xMin += deltaKeV;
+	m_View.xMax += deltaKeV;
+	ClampView();
+
+	return m_View.xMin != before;
+}
+
+auto cPreviewPanel::UpdateNavigatorCursor(const wxPoint& point) -> void
+{
+	wxStockCursor wanted = wxCURSOR_ARROW;
+
+	switch (m_DragMode)
+	{
+	case DragMode::NavLeftEdge:
+	case DragMode::NavRightEdge:
+		wanted = wxCURSOR_SIZEWE;
+		break;
+	case DragMode::NavMove:
+		wanted = wxCURSOR_HAND;
+		break;
+	case DragMode::None:
+		switch (NavHitTest(point))
+		{
+		case NavHit::LeftEdge:
+		case NavHit::RightEdge:
+			wanted = wxCURSOR_SIZEWE;
+			break;
+		case NavHit::Body:
+			wanted = wxCURSOR_HAND;
+			break;
+		default:
+			break;
+		}
+		break;
+	default:
+		return; // plot drags keep whatever cursor they have
+	}
+
+	if (wanted != m_ActiveCursor)
+	{
+		m_ActiveCursor = wanted;
+		SetCursor(wxCursor(wanted));
+	}
 }
 
 /* ======================= Rendering ======================= */
@@ -1329,7 +1430,7 @@ auto cPreviewPanel::DrawNavigator(wxGraphicsContext* gc) -> void
 	DrawSeries(gc, m_Reference, mapping, m_Pal.reference, wxColour(), false, Px(1.0));
 	DrawSeries(gc, m_Captured, mapping, m_Pal.captured, m_Pal.capturedFill, true, Px(1.0));
 
-	const auto toNavX = [&](double energy) { return inner.m_x + energy / domain * inner.m_width; };
+	const auto toNavX = [&](double energy) { return EnergyToNavX(energy); };
 
 	// Dim everything outside the visible range
 	const double viewLeft = toNavX(m_View.xMin);
@@ -1340,8 +1441,11 @@ auto cPreviewPanel::DrawNavigator(wxGraphicsContext* gc) -> void
 	gc->DrawRectangle(nav.m_x, nav.m_y, viewLeft - nav.m_x, nav.m_height);
 	gc->DrawRectangle(viewRight, nav.m_y, nav.m_x + nav.m_width - viewRight, nav.m_height);
 
-	gc->SetPen(MakePen(gc, m_Pal.cursor, Px(1.5)));
-	gc->SetBrush(*wxTRANSPARENT_BRUSH);
+	const wxColour& accent = m_Pal.cursor;
+	const bool moving = m_DragMode == DragMode::NavMove || (m_DragMode == DragMode::None && m_NavHover == NavHit::Body);
+
+	gc->SetPen(MakePen(gc, accent, Px(moving ? 2.0 : 1.5)));
+	gc->SetBrush(wxBrush(wxColour(accent.Red(), accent.Green(), accent.Blue(), moving ? 34 : 18)));
 	gc->DrawRectangle(viewLeft, nav.m_y + Px(1.0), std::max(Px(2.0), viewRight - viewLeft), nav.m_height - Px(2.0));
 
 	// Limits of the energy range set in the controls
@@ -1357,6 +1461,56 @@ auto cPreviewPanel::DrawNavigator(wxGraphicsContext* gc) -> void
 
 	gc->PopState();
 	gc->ResetClip();
+
+	// Grab handles on both edges of the window; the hovered or dragged one
+	// is drawn larger. Drawn unclipped so a handle at the strip's end shows.
+	const auto drawHandle = [&](double x, bool active)
+		{
+			const double width = Px(active ? 8.0 : 6.0);
+			const double height = std::min(nav.m_height - Px(6.0), Px(active ? 24.0 : 20.0));
+			const double top = nav.m_y + (nav.m_height - height) / 2.0;
+
+			gc->SetPen(MakePen(gc, m_Pal.plotBackground, Px(1.0)));
+			gc->SetBrush(wxBrush(accent));
+			gc->DrawRoundedRectangle(x - width / 2.0, top, width, height, width / 2.0);
+
+			// Two short grip lines
+			gc->SetPen(MakePen(gc, m_Pal.plotBackground, Px(1.0)));
+			for (const double dy : { -Px(2.5), Px(2.5) })
+				gc->StrokeLine(x - width / 4.0, top + height / 2.0 + dy, x + width / 4.0, top + height / 2.0 + dy);
+		};
+
+	const bool leftActive = m_DragMode == DragMode::NavLeftEdge || (m_DragMode == DragMode::None && m_NavHover == NavHit::LeftEdge);
+	const bool rightActive = m_DragMode == DragMode::NavRightEdge || (m_DragMode == DragMode::None && m_NavHover == NavHit::RightEdge);
+
+	drawHandle(viewLeft, leftActive);
+	drawHandle(viewRight, rightActive);
+
+	// Range readout while the window is being adjusted or hovered
+	const bool adjusting = m_DragMode == DragMode::NavMove || m_DragMode == DragMode::NavLeftEdge || m_DragMode == DragMode::NavRightEdge;
+	if (adjusting || leftActive || rightActive || moving)
+	{
+		const Series* primary = PrimarySeries();
+		const double step = primary ? EffectiveBinSize(*primary) : 0.001;
+		const wxString text =
+			PreviewPanelVariables::FormatEnergyValue(m_View.xMin, step) + wxString(L" – ") +
+			PreviewPanelVariables::FormatEnergyValue(m_View.xMax, step) + " keV";
+
+		gc->SetFont(Font(Px(11.0), true), m_Pal.text);
+		wxDouble tw{}, th{};
+		gc->GetTextExtent(text, &tw, &th);
+
+		const double padX = Px(6.0);
+		const double boxW = tw + 2.0 * padX;
+		const double boxH = th + Px(2.0);
+		const double boxX = ClampSafe((viewLeft + viewRight - boxW) / 2.0, nav.m_x + Px(2.0), nav.m_x + nav.m_width - boxW - Px(2.0));
+		const double boxY = nav.m_y + Px(2.0);
+
+		gc->SetPen(MakePen(gc, m_Pal.chipBorder, Px(1.0)));
+		gc->SetBrush(wxBrush(m_Pal.chipBackground));
+		gc->DrawRoundedRectangle(boxX, boxY, boxW, boxH, Px(3.0));
+		gc->DrawText(text, boxX + padX, boxY + (boxH - th) / 2.0);
+	}
 }
 
 auto cPreviewPanel::DrawRegionsOfInterest(wxGraphicsContext* gc) -> void
@@ -1645,15 +1799,31 @@ void cPreviewPanel::OnMouseMoved(wxMouseEvent& evt)
 		needsRefresh = PanPixels(position.x - m_LastMousePos.x, position.y - m_LastMousePos.y);
 		break;
 
-	case DragMode::Navigator:
+	case DragMode::NavMove:
 	{
-		const auto inner = NavigatorInner();
-		if (m_Layout.navigator.m_width > 0.0 && inner.m_width > 0.0)
+		if (NavigatorInner().m_width > 0.0)
 		{
-			const double energy = (position.x - inner.m_x) / inner.m_width * DomainMaxKeV();
 			const double range = m_View.xMax - m_View.xMin;
-			m_View.xMin = energy - range / 2.0;
+			m_View.xMin = NavXToEnergy(position.x) - m_NavGrabOffsetKeV;
 			m_View.xMax = m_View.xMin + range;
+			ClampView();
+			needsRefresh = true;
+		}
+		break;
+	}
+	case DragMode::NavLeftEdge:
+	case DragMode::NavRightEdge:
+	{
+		if (NavigatorInner().m_width > 0.0)
+		{
+			const double energy = NavXToEnergy(position.x);
+			const double minRange = std::min(MinimumXRange(), AllowedXMax() - AllowedXMin());
+
+			if (m_DragMode == DragMode::NavLeftEdge)
+				m_View.xMin = ClampSafe(energy, AllowedXMin(), m_View.xMax - minRange);
+			else
+				m_View.xMax = ClampSafe(energy, m_View.xMin + minRange, AllowedXMax());
+
 			ClampView();
 			needsRefresh = true;
 		}
@@ -1670,6 +1840,15 @@ void cPreviewPanel::OnMouseMoved(wxMouseEvent& evt)
 	}
 
 	m_LastMousePos = position;
+
+	// Hover feedback on the overview strip
+	const NavHit hover = m_DragMode == DragMode::None ? NavHitTest(position) : NavHit::None;
+	if (hover != m_NavHover)
+	{
+		m_NavHover = hover;
+		needsRefresh = true;
+	}
+	UpdateNavigatorCursor(position);
 
 	if (needsRefresh)
 		ScheduleRefresh();
@@ -1688,7 +1867,23 @@ void cPreviewPanel::OnMouseWheel(wxMouseEvent& evt)
 
 	const double factor = (rotation > 0) ? 1.25 : (1.0 / 1.25);
 
-	if (evt.ShiftDown())
+	// Fractional steps keep smooth-scrolling touchpads proportional.
+	const double steps = static_cast<double>(rotation) / std::max(1, evt.GetWheelDelta());
+	const bool horizontal = evt.GetWheelAxis() == wxMOUSE_WHEEL_HORIZONTAL;
+	const double panStepKeV = 0.1 * (m_View.xMax - m_View.xMin);
+
+	if (IsInsideNavigator(evt.GetPosition()))
+	{
+		// Over the overview strip the wheel moves the whole window:
+		// wheel down / tilt right = towards higher energies.
+		if (evt.ControlDown() && !horizontal)
+			ZoomX(factor, m_Layout.plot.m_x + m_Layout.plot.m_width / 2.0);
+		else
+			ShiftViewKeV((horizontal ? steps : -steps) * panStepKeV);
+	}
+	else if (horizontal)
+		ShiftViewKeV(steps * panStepKeV);
+	else if (evt.ShiftDown())
 		ZoomY(factor, evt.GetPosition().y);
 	else
 		ZoomX(factor, evt.GetPosition().x);
@@ -1707,9 +1902,36 @@ void cPreviewPanel::OnLeftDown(wxMouseEvent& evt)
 
 	if (IsInsideNavigator(position))
 	{
-		m_DragMode = DragMode::Navigator;
-		wxMouseEvent move(evt);
-		OnMouseMoved(move);
+		const double energy = NavXToEnergy(position.x);
+
+		switch (NavHitTest(position))
+		{
+		case NavHit::LeftEdge:
+			m_DragMode = DragMode::NavLeftEdge;
+			break;
+		case NavHit::RightEdge:
+			m_DragMode = DragMode::NavRightEdge;
+			break;
+		case NavHit::Body:
+			m_DragMode = DragMode::NavMove;
+			m_NavGrabOffsetKeV = energy - m_View.xMin;
+			break;
+		default:
+		{
+			// Outside the window: centre it there, then keep dragging it.
+			const double range = m_View.xMax - m_View.xMin;
+			m_View.xMin = energy - range / 2.0;
+			m_View.xMax = m_View.xMin + range;
+			ClampView();
+			m_DragMode = DragMode::NavMove;
+			m_NavGrabOffsetKeV = energy - m_View.xMin;
+			break;
+		}
+		}
+
+		m_NavHover = NavHit::None;
+		UpdateNavigatorCursor(position);
+		ScheduleRefresh();
 	}
 	else if (IsInsidePlot(position))
 	{
@@ -1764,6 +1986,8 @@ void cPreviewPanel::OnLeftUp(wxMouseEvent& evt)
 	}
 
 	EndDrag();
+	m_NavHover = NavHitTest(position);
+	UpdateNavigatorCursor(position);
 	UpdateStatusBar();
 	ScheduleRefresh();
 }
@@ -1794,9 +2018,10 @@ void cPreviewPanel::OnRightDown(wxMouseEvent& evt)
 
 void cPreviewPanel::OnMouseLeave(wxMouseEvent& WXUNUSED(evt))
 {
-	if (m_CursorInside)
+	if (m_CursorInside || m_NavHover != NavHit::None)
 	{
 		m_CursorInside = false;
+		m_NavHover = NavHit::None;
 		ScheduleRefresh();
 	}
 }
