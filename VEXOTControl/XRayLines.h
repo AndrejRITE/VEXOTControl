@@ -2,7 +2,8 @@
 #ifndef XRAYLINES_H
 #define XRAYLINES_H
 
-// Photon energies (eV) of principal X-ray emission lines, Z = 11..92.
+// Photon energies (eV) of principal X-ray emission lines: C, N, O and
+// Z = 11..92.
 // Source: X-ray Data Booklet, Table 1-2 "Photon energies, in electron
 // volts, of principal K-, L-, and M-shell emission lines", Lawrence
 // Berkeley National Laboratory, https://xdb.lbl.gov/Section1/Table_1-2.pdf
@@ -24,6 +25,10 @@ namespace XRayLines
 
 	inline constexpr ElementLines Table[] =
 	{
+		// Light elements: the table gives only K-alpha (K-beta1 and L lines blank).
+		{ 6, "C", 277.0, 0.0, 0.0, 0.0 },
+		{ 7, "N", 392.4, 0.0, 0.0, 0.0 },
+		{ 8, "O", 524.9, 0.0, 0.0, 0.0 },
 		{ 11, "Na", 1040.98, 1071.1, 0.0, 0.0 },
 		{ 12, "Mg", 1253.60, 1302.2, 0.0, 0.0 },
 		{ 13, "Al", 1486.70, 1557.45, 0.0, 0.0 },

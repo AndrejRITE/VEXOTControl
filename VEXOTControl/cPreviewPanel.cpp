@@ -1493,7 +1493,7 @@ auto cPreviewPanel::DrawNavigator(wxGraphicsContext* gc) -> void
 		const Series* primary = PrimarySeries();
 		const double step = primary ? EffectiveBinSize(*primary) : 0.001;
 		const wxString text =
-			PreviewPanelVariables::FormatEnergyValue(m_View.xMin, step) + wxString(L" – ") +
+			PreviewPanelVariables::FormatEnergyValue(m_View.xMin, step) + wxString(L" \u2013 ") +
 			PreviewPanelVariables::FormatEnergyValue(m_View.xMax, step) + " keV";
 
 		gc->SetFont(Font(Px(11.0), true), m_Pal.text);

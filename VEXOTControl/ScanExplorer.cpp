@@ -3,16 +3,24 @@
 #include "cPreviewPanel.h"
 #include "XRayLines.h"
 #include "HelpViewer.h"
+#include "AppLog.h"
 
 #include "wx/dcbuffer.h"
+#include "wx/dcmemory.h"
 #include "wx/dirdlg.h"
+#include "wx/filedlg.h"
+#include "wx/filename.h"
+#include "wx/imagpng.h"
 #include "wx/graphics.h"
 #include "wx/statline.h"
 #include "wx/valnum.h"
 
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 #include <numeric>
+
+#include <nlohmann/json.hpp>
 
 namespace
 {
@@ -445,12 +453,120 @@ public:
 		Refresh(false);
 	}
 
+	bool HasData() const { return m_X && !m_X->empty(); }
+
+	// Draws axes, points and fit into `area`. `s` scales every length (1 =
+	// one DIP on screen); `highlightSelected` marks the selected point.
+	void Draw(wxGraphicsContext* gc, const wxRect2DDouble& area, const ScanExplorerFrame::Palette& pal,
+		const wxFont& font, double s, bool highlightSelected) const
+	{
+		const wxRect2DDouble plot = PlotRect(area, s);
+
+		double x0, x1, y0, y1;
+		Ranges(x0, x1, y0, y1);
+		const auto sx = [&](double x) { return plot.m_x + (x - x0) / (x1 - x0) * plot.m_width; };
+		const auto sy = [&](double y) { return plot.m_y + plot.m_height - (y - y0) / (y1 - y0) * plot.m_height; };
+		const double bottom = plot.m_y + plot.m_height;
+		const double right = plot.m_x + plot.m_width;
+
+		// Grid and axes
+		gc->SetFont(font, pal.muted);
+		const auto xTicks = NiceTicks(x0, x1, std::clamp(static_cast<int>(plot.m_width / (70.0 * s)), 3, 10));
+		const auto yTicks = NiceTicks(y0, y1, std::clamp(static_cast<int>(plot.m_height / (40.0 * s)), 3, 8));
+		const double xStep = xTicks.size() > 1 ? xTicks[1] - xTicks[0] : 1.0;
+		const double yStep = yTicks.size() > 1 ? yTicks[1] - yTicks[0] : 1.0;
+
+		gc->SetPen(gc->CreatePen(wxGraphicsPenInfo(pal.grid, std::max(1.0, s))));
+		for (const double t : xTicks)
+		{
+			const double x = sx(t);
+			gc->StrokeLine(x, plot.m_y, x, bottom);
+			const wxString label = FormatTick(t, xStep);
+			wxDouble tw{}, th{};
+			gc->GetTextExtent(label, &tw, &th);
+			gc->DrawText(label, x - tw / 2.0, bottom + 4.0 * s);
+		}
+		for (const double t : yTicks)
+		{
+			const double y = sy(t);
+			gc->StrokeLine(plot.m_x, y, right, y);
+			const wxString label = FormatTick(t, yStep);
+			wxDouble tw{}, th{};
+			gc->GetTextExtent(label, &tw, &th);
+			gc->DrawText(label, plot.m_x - tw - 5.0 * s, y - th / 2.0);
+		}
+
+		{
+			wxDouble tw{}, th{};
+			gc->GetTextExtent(m_XLabel, &tw, &th);
+			gc->DrawText(m_XLabel, plot.m_x + (plot.m_width - tw) / 2.0, bottom + 4.0 * s + th);
+			gc->GetTextExtent(m_YLabel, &tw, &th);
+			gc->DrawText(m_YLabel, area.m_x + 2.0 * s, plot.m_y + (plot.m_height + tw) / 2.0, M_PI / 2.0);
+		}
+
+		gc->PushState();
+		gc->Clip(plot.m_x, plot.m_y, plot.m_width, plot.m_height);
+
+		// Fitted curve and its centre
+		if (m_Fit && m_Fit->sigma > 0.0 && std::isfinite(m_Fit->centre))
+		{
+			wxGraphicsPath path = gc->CreatePath();
+			const int samples = 400;
+			for (int i = 0; i <= samples; ++i)
+			{
+				const double x = x0 + (x1 - x0) * i / samples;
+				const double px = sx(x), py = sy(m_Fit->Evaluate(x));
+				if (i == 0) path.MoveToPoint(px, py); else path.AddLineToPoint(px, py);
+			}
+			gc->SetPen(gc->CreatePen(wxGraphicsPenInfo(m_Fit->ok ? pal.fit : pal.warning, 2.0 * s)));
+			gc->StrokePath(path);
+
+			if (m_Fit->ok)
+			{
+				const double cx = sx(m_Fit->centre);
+				gc->SetPen(gc->CreatePen(wxGraphicsPenInfo(pal.fit, 1.0 * s, wxPENSTYLE_SHORT_DASH)));
+				gc->StrokeLine(cx, plot.m_y, cx, bottom);
+			}
+		}
+
+		// Points with error bars
+		for (std::size_t i = 0; i < m_X->size(); ++i)
+		{
+			const double px = sx((*m_X)[i]);
+			const double py = sy((*m_Y)[i]);
+			const double e = (*m_Err)[i];
+
+			gc->SetPen(gc->CreatePen(wxGraphicsPenInfo(pal.point, 1.0 * s)));
+			gc->StrokeLine(px, sy((*m_Y)[i] - e), px, sy((*m_Y)[i] + e));
+
+			const bool selected = highlightSelected && static_cast<int>(i) == m_Selected;
+			const double r = (selected ? 5.0 : 3.5) * s;
+			gc->SetPen(gc->CreatePen(wxGraphicsPenInfo(selected ? pal.text : pal.point, (selected ? 2.0 : 1.0) * s)));
+			gc->SetBrush(wxBrush(selected ? pal.accent : pal.point));
+			gc->DrawEllipse(px - r, py - r, 2 * r, 2 * r);
+		}
+
+		gc->PopState();
+		gc->ResetClip();
+		gc->SetPen(gc->CreatePen(wxGraphicsPenInfo(pal.muted, std::max(1.0, s))));
+		gc->SetBrush(*wxTRANSPARENT_BRUSH);
+		gc->DrawRectangle(plot.m_x, plot.m_y, plot.m_width, plot.m_height);
+	}
+
 private:
-	wxRect PlotRect() const
+	static wxRect2DDouble PlotRect(const wxRect2DDouble& area, double s)
+	{
+		const double left = 58.0 * s, right = 12.0 * s, top = 10.0 * s, bottom = 38.0 * s;
+		return wxRect2DDouble(area.m_x + left, area.m_y + top,
+			std::max(10.0, area.m_width - left - right), std::max(10.0, area.m_height - top - bottom));
+	}
+
+	double ScreenScale() const { return FromDIP(1000) / 1000.0; }
+
+	wxRect2DDouble ScreenPlotRect() const
 	{
 		const wxSize size = GetClientSize();
-		const int left = FromDIP(58), right = FromDIP(12), top = FromDIP(10), bottom = FromDIP(38);
-		return wxRect(left, top, std::max(10, size.x - left - right), std::max(10, size.y - top - bottom));
+		return PlotRect(wxRect2DDouble(0, 0, size.x, size.y), ScreenScale());
 	}
 
 	void Ranges(double& x0, double& x1, double& y0, double& y1) const
@@ -478,11 +594,13 @@ private:
 		dc.SetBackground(wxBrush(pal.card));
 		dc.Clear();
 
-		const wxRect plot = PlotRect();
-		if (!m_X || m_X->empty())
+		if (!HasData())
 		{
+			const wxRect2DDouble plot = ScreenPlotRect();
 			dc.SetTextForeground(pal.muted);
-			dc.DrawLabel("Choose an energy band to see its profile.", plot, wxALIGN_CENTER);
+			dc.DrawLabel("Choose an energy band to see its profile.",
+				wxRect(static_cast<int>(plot.m_x), static_cast<int>(plot.m_y), static_cast<int>(plot.m_width), static_cast<int>(plot.m_height)),
+				wxALIGN_CENTER);
 			return;
 		}
 
@@ -490,108 +608,25 @@ private:
 		if (!gc)
 			return;
 
-		double x0, x1, y0, y1;
-		Ranges(x0, x1, y0, y1);
-		const auto sx = [&](double x) { return plot.x + (x - x0) / (x1 - x0) * plot.width; };
-		const auto sy = [&](double y) { return plot.GetBottom() - (y - y0) / (y1 - y0) * plot.height; };
-
-		// Grid and axes
-		gc->SetFont(GetFont(), pal.muted);
-		const auto xTicks = NiceTicks(x0, x1, std::clamp(plot.width / FromDIP(70), 3, 10));
-		const auto yTicks = NiceTicks(y0, y1, std::clamp(plot.height / FromDIP(40), 3, 8));
-		const double xStep = xTicks.size() > 1 ? xTicks[1] - xTicks[0] : 1.0;
-		const double yStep = yTicks.size() > 1 ? yTicks[1] - yTicks[0] : 1.0;
-
-		gc->SetPen(gc->CreatePen(wxGraphicsPenInfo(pal.grid, 1.0)));
-		for (const double t : xTicks)
-		{
-			const double x = sx(t);
-			gc->StrokeLine(x, plot.y, x, plot.GetBottom());
-			const wxString label = FormatTick(t, xStep);
-			wxDouble tw{}, th{};
-			gc->GetTextExtent(label, &tw, &th);
-			gc->DrawText(label, x - tw / 2.0, plot.GetBottom() + FromDIP(4));
-		}
-		for (const double t : yTicks)
-		{
-			const double y = sy(t);
-			gc->StrokeLine(plot.x, y, plot.GetRight(), y);
-			const wxString label = FormatTick(t, yStep);
-			wxDouble tw{}, th{};
-			gc->GetTextExtent(label, &tw, &th);
-			gc->DrawText(label, plot.x - tw - FromDIP(5), y - th / 2.0);
-		}
-
-		{
-			wxDouble tw{}, th{};
-			gc->GetTextExtent(m_XLabel, &tw, &th);
-			gc->DrawText(m_XLabel, plot.x + (plot.width - tw) / 2.0, plot.GetBottom() + FromDIP(4) + th);
-			gc->GetTextExtent(m_YLabel, &tw, &th);
-			gc->DrawText(m_YLabel, FromDIP(2), plot.y + (plot.height + tw) / 2.0, M_PI / 2.0);
-		}
-
-		gc->Clip(plot.x, plot.y, plot.width, plot.height);
-
-		// Fitted curve and its centre
-		if (m_Fit && m_Fit->sigma > 0.0 && std::isfinite(m_Fit->centre))
-		{
-			wxGraphicsPath path = gc->CreatePath();
-			const int samples = 200;
-			for (int i = 0; i <= samples; ++i)
-			{
-				const double x = x0 + (x1 - x0) * i / samples;
-				const double px = sx(x), py = sy(m_Fit->Evaluate(x));
-				if (i == 0) path.MoveToPoint(px, py); else path.AddLineToPoint(px, py);
-			}
-			gc->SetPen(gc->CreatePen(wxGraphicsPenInfo(m_Fit->ok ? pal.fit : pal.warning, FromDIP(2.0))));
-			gc->StrokePath(path);
-
-			if (m_Fit->ok)
-			{
-				const double cx = sx(m_Fit->centre);
-				gc->SetPen(gc->CreatePen(wxGraphicsPenInfo(pal.fit, FromDIP(1.0), wxPENSTYLE_SHORT_DASH)));
-				gc->StrokeLine(cx, plot.y, cx, plot.GetBottom());
-			}
-		}
-
-		// Points with error bars
-		for (std::size_t i = 0; i < m_X->size(); ++i)
-		{
-			const double px = sx((*m_X)[i]);
-			const double py = sy((*m_Y)[i]);
-			const double e = (*m_Err)[i];
-
-			gc->SetPen(gc->CreatePen(wxGraphicsPenInfo(pal.point, FromDIP(1.0))));
-			gc->StrokeLine(px, sy((*m_Y)[i] - e), px, sy((*m_Y)[i] + e));
-
-			const bool selected = static_cast<int>(i) == m_Selected;
-			const double r = FromDIP(selected ? 5.0 : 3.5);
-			gc->SetPen(gc->CreatePen(wxGraphicsPenInfo(selected ? pal.text : pal.point, FromDIP(selected ? 2.0 : 1.0))));
-			gc->SetBrush(wxBrush(selected ? pal.accent : pal.point));
-			gc->DrawEllipse(px - r, py - r, 2 * r, 2 * r);
-		}
-
-		gc->ResetClip();
-		gc->SetPen(gc->CreatePen(wxGraphicsPenInfo(pal.muted, 1.0)));
-		gc->SetBrush(*wxTRANSPARENT_BRUSH);
-		gc->DrawRectangle(plot.x, plot.y, plot.width, plot.height);
+		const wxSize size = GetClientSize();
+		Draw(gc.get(), wxRect2DDouble(0, 0, size.x, size.y), pal, GetFont(), ScreenScale(), true);
 	}
 
 	void OnClick(wxMouseEvent& evt)
 	{
-		if (!m_X || m_X->empty())
+		if (!HasData())
 			return;
 
 		double x0, x1, y0, y1;
 		Ranges(x0, x1, y0, y1);
-		const wxRect plot = PlotRect();
+		const wxRect2DDouble plot = ScreenPlotRect();
 
 		int best = -1;
 		double bestDistance = FromDIP(12.0);
 		for (std::size_t i = 0; i < m_X->size(); ++i)
 		{
-			const double px = plot.x + ((*m_X)[i] - x0) / (x1 - x0) * plot.width;
-			const double py = plot.GetBottom() - ((*m_Y)[i] - y0) / (y1 - y0) * plot.height;
+			const double px = plot.m_x + ((*m_X)[i] - x0) / (x1 - x0) * plot.m_width;
+			const double py = plot.m_y + plot.m_height - ((*m_Y)[i] - y0) / (y1 - y0) * plot.m_height;
 			const double d = std::hypot(px - evt.GetX(), py - evt.GetY());
 			if (d < bestDistance) { bestDistance = d; best = static_cast<int>(i); }
 		}
@@ -608,17 +643,23 @@ private:
 
 /* ======================= Frame ======================= */
 
-ScanExplorerFrame::ScanExplorerFrame(wxWindow* parent, bool darkMode, MoveRequest moveRequest)
-	: wxFrame(parent, wxID_ANY, "Scan explorer", wxDefaultPosition, wxDefaultSize, wxDEFAULT_FRAME_STYLE | wxFRAME_FLOAT_ON_PARENT),
-	m_MoveRequest(std::move(moveRequest)), m_Dark(darkMode)
+auto ScanExplorerFrame::MakePalette(bool dark) -> Palette
 {
-	m_Palette = m_Dark
+	return dark
 		? Palette{ wxColour(70, 70, 70), wxColour(36, 38, 42), wxColour(230, 232, 236), wxColour(170, 175, 182),
 			wxColour(255, 255, 255, 25), wxColour(72, 196, 255), wxColour(255, 193, 70), wxColour(120, 200, 255),
 			wxColour(255, 130, 110), wxColour(90, 210, 130) }
 		: Palette{ wxColour(230, 230, 230), wxColour(255, 255, 255), wxColour(30, 34, 40), wxColour(95, 100, 110),
 			wxColour(0, 0, 0, 22), wxColour(0, 110, 200), wxColour(214, 120, 0), wxColour(30, 110, 200),
 			wxColour(190, 40, 30), wxColour(20, 130, 60) };
+}
+
+ScanExplorerFrame::ScanExplorerFrame(wxWindow* parent, bool darkMode, MoveRequest moveRequest, const wxString& settingsFile)
+	: wxFrame(parent, wxID_ANY, "Scan explorer", wxDefaultPosition, wxDefaultSize, wxDEFAULT_FRAME_STYLE | wxFRAME_FLOAT_ON_PARENT),
+	m_MoveRequest(std::move(moveRequest)), m_Dark(darkMode), m_SettingsFile(settingsFile)
+{
+	m_Palette = MakePalette(m_Dark);
+	LoadFavourites();
 
 	SetBackgroundColour(m_Palette.window);
 	BuildUi();
@@ -704,8 +745,17 @@ void ScanExplorerFrame::BuildUi()
 
 		m_ElementChoice = new wxChoice(root, wxID_ANY);
 		m_ElementChoice->Bind(wxEVT_CHOICE, &ScanExplorerFrame::OnElementChoice, this);
-		m_ElementChoice->SetToolTip("Sets the band to the line energy plus/minus the detector resolution");
-		bandRow->Add(m_ElementChoice, 1, wxEXPAND);
+		m_ElementChoice->SetToolTip(L"Sets the band to the line energy plus/minus the detector resolution.\n\u2605 lines are your favorites; they are listed first.");
+
+		const int buttonHeight = m_ElementChoice->GetBestSize().GetHeight();
+		m_FavouriteButton = new wxButton(root, wxID_ANY, L"\u2606", wxDefaultPosition, wxSize(buttonHeight, buttonHeight), wxBU_EXACTFIT);
+		m_FavouriteButton->Bind(wxEVT_BUTTON, &ScanExplorerFrame::OnToggleFavourite, this);
+		m_FavouriteButton->Disable();
+
+		auto* elementRow = new wxBoxSizer(wxHORIZONTAL);
+		elementRow->Add(m_ElementChoice, 1, wxALIGN_CENTER_VERTICAL);
+		elementRow->Add(m_FavouriteButton, 0, wxALIGN_CENTER_VERTICAL | wxLEFT, FromDIP(3));
+		bandRow->Add(elementRow, 1, wxEXPAND);
 
 		const wxSize fieldSize(GetTextExtent("00.000").GetWidth() + FromDIP(16), -1);
 		wxFloatingPointValidator<double> v1(3, nullptr), v2(3, nullptr);
@@ -744,7 +794,16 @@ void ScanExplorerFrame::BuildUi()
 		m_MoveButton = new wxButton(root, wxID_ANY, "Move to fitted centre", wxDefaultPosition, FromDIP(wxSize(-1, 32)));
 		m_MoveButton->Bind(wxEVT_BUTTON, &ScanExplorerFrame::OnMove, this);
 		m_MoveButton->Disable();
-		side->Add(m_MoveButton, 0, wxEXPAND | wxTOP, gap);
+
+		m_SaveReportButton = new wxButton(root, wxID_ANY, "Save report...", wxDefaultPosition, FromDIP(wxSize(-1, 32)));
+		m_SaveReportButton->SetToolTip("Save the profile, its fit and the scan details as an image for printing or a report");
+		m_SaveReportButton->Bind(wxEVT_BUTTON, &ScanExplorerFrame::OnSaveReport, this);
+		m_SaveReportButton->Disable();
+
+		auto* buttonRow = new wxBoxSizer(wxHORIZONTAL);
+		buttonRow->Add(m_SaveReportButton, 0, wxRIGHT, gap);
+		buttonRow->Add(m_MoveButton, 1);
+		side->Add(buttonRow, 0, wxEXPAND | wxTOP, gap);
 
 		middle->Add(side, 2, wxEXPAND);
 	}
@@ -846,31 +905,166 @@ void ScanExplorerFrame::LoadNewPoints()
 	m_ScanChoice->SetString(choice, wxString::Format("%s  (%d points)", wxString::FromUTF8(ScanData::DescribeKey(m_Scans[choice].key)), m_Scans[choice].pointCount));
 }
 
-void ScanExplorerFrame::FillElementChoice()
+// Favourite lines come first, then a divider and every line (favourites
+// again, starred), so the few lines a user works with are at the top.
+void ScanExplorerFrame::FillElementChoice(int selectLine)
 {
 	m_ElementLines.clear();
+	m_ElementChoiceLines.clear();
 	m_ElementChoice->Clear();
-	m_ElementChoice->Append("Custom band");
 
 	const double maxEnergy = m_Scan.points.empty() ? 20.0 : m_Scan.points.front().MaxEnergyKeV();
 	for (const auto& element : XRayLines::Table)
 	{
-		const std::pair<double, const wchar_t*> lines[] =
+		struct Line { double eV; const wchar_t* name; const char* ascii; };
+		const Line lines[] =
 		{
-			{ element.kAlpha1, L"K\u03B1" }, { element.kBeta1, L"K\u03B2" },
-			{ element.lAlpha1, L"L\u03B1" }, { element.lBeta1, L"L\u03B2" }
+			{ element.kAlpha1, L"K\u03B1", "Ka" }, { element.kBeta1, L"K\u03B2", "Kb" },
+			{ element.lAlpha1, L"L\u03B1", "La" }, { element.lBeta1, L"L\u03B2", "Lb" }
 		};
-		for (const auto& [eV, name] : lines)
+		for (const auto& line : lines)
 		{
-			const double keV = eV / 1000.0;
-			if (eV <= 0.0 || keV < 0.3 || keV > maxEnergy)
+			const double keV = line.eV / 1000.0;
+			if (line.eV <= 0.0 || keV < 0.2 || keV > maxEnergy) // 0.2 keeps C K-alpha (0.277 keV)
 				continue;
-			const wxString label = wxString::Format("%s %s  (%.3f keV)", wxString::FromUTF8(element.symbol), wxString(name), keV);
-			m_ElementLines.emplace_back(label, keV);
-			m_ElementChoice->Append(label);
+			const wxString label = wxString::Format("%s %s  (%.3f keV)", wxString::FromUTF8(element.symbol), wxString(line.name), keV);
+			m_ElementLines.push_back({ label, keV, std::string(element.symbol) + " " + line.ascii });
 		}
 	}
-	m_ElementChoice->SetSelection(0);
+
+	const auto append = [this](const wxString& text, int line)
+		{
+			m_ElementChoice->Append(text);
+			m_ElementChoiceLines.push_back(line);
+		};
+
+	append("Custom band", ChoiceCustom);
+
+	const wxString star(L"\u2605 ");
+	bool anyFavourite = false;
+	for (std::size_t i = 0; i < m_ElementLines.size(); ++i)
+		if (m_Favourites.contains(m_ElementLines[i].key))
+		{
+			append(star + m_ElementLines[i].label, static_cast<int>(i));
+			anyFavourite = true;
+		}
+
+	append(anyFavourite ? wxString(L"\u2500\u2500\u2500\u2500  All lines  \u2500\u2500\u2500\u2500")
+		: wxString(L"\u2500\u2500  All lines (\u2606 adds a favorite)  \u2500\u2500"), ChoiceSeparator);
+
+	int selection = 0;
+	for (std::size_t i = 0; i < m_ElementLines.size(); ++i)
+	{
+		const bool favourite = m_Favourites.contains(m_ElementLines[i].key);
+		if (static_cast<int>(i) == selectLine && (selection == 0))
+		{
+			// Prefer the entry in the favourites section
+			for (std::size_t c = 0; c < m_ElementChoiceLines.size(); ++c)
+				if (m_ElementChoiceLines[c] == selectLine) { selection = static_cast<int>(c); break; }
+			if (selection == 0)
+				selection = static_cast<int>(m_ElementChoiceLines.size());
+		}
+		append(favourite ? star + m_ElementLines[i].label : wxString("     ") + m_ElementLines[i].label, static_cast<int>(i));
+	}
+
+	m_ElementChoice->SetSelection(selection);
+	m_LastElementChoice = selection;
+	UpdateFavouriteButton();
+}
+
+auto ScanExplorerFrame::SelectedElementLine() const -> int
+{
+	const int choice = m_ElementChoice->GetSelection();
+	if (choice < 0 || choice >= static_cast<int>(m_ElementChoiceLines.size()))
+		return -1;
+	return std::max(-1, m_ElementChoiceLines[choice]);
+}
+
+void ScanExplorerFrame::UpdateFavouriteButton()
+{
+	const int line = SelectedElementLine();
+	const bool favourite = line >= 0 && m_Favourites.contains(m_ElementLines[line].key);
+
+	m_FavouriteButton->Enable(line >= 0);
+	m_FavouriteButton->SetLabel(favourite ? L"\u2605" : L"\u2606");
+	m_FavouriteButton->SetToolTip(line < 0 ? wxString("Choose an element line to add it to your favorites")
+		: favourite ? wxString("Remove this line from your favorites")
+		: wxString("Add this line to your favorites (listed at the top)"));
+}
+
+void ScanExplorerFrame::OnToggleFavourite(wxCommandEvent&)
+{
+	const int line = SelectedElementLine();
+	if (line < 0)
+		return;
+
+	const std::string& key = m_ElementLines[line].key;
+	if (!m_Favourites.erase(key))
+		m_Favourites.insert(key);
+
+	SaveFavourites();
+	FillElementChoice(line); // keeps the band: only the list changes
+}
+
+void ScanExplorerFrame::LoadFavourites()
+{
+	m_Favourites.clear();
+
+	std::ifstream input(m_SettingsFile.ToStdWstring());
+	if (!input.is_open())
+		return;
+
+	try
+	{
+		nlohmann::json j;
+		input >> j;
+		if (j.is_object() && j.contains("scan_explorer") && j["scan_explorer"].is_object())
+		{
+			const auto& lines = j["scan_explorer"]["favorite_lines"];
+			if (lines.is_array())
+				for (const auto& line : lines)
+					if (line.is_string())
+						m_Favourites.insert(line.get<std::string>());
+		}
+	}
+	catch (const std::exception&)
+	{
+		// An unreadable settings file just means no favourites.
+	}
+}
+
+void ScanExplorerFrame::SaveFavourites() const
+{
+	if (m_SettingsFile.IsEmpty())
+		return;
+
+	// Read-modify-write so every other setting in the file is kept.
+	nlohmann::json j = nlohmann::json::object();
+	{
+		std::ifstream input(m_SettingsFile.ToStdWstring());
+		if (input.is_open())
+		{
+			try
+			{
+				input >> j;
+			}
+			catch (const std::exception&)
+			{
+				AppLog::Error("ScanExplorer", "Settings file can't be parsed; favorite lines not saved.");
+				return;
+			}
+		}
+	}
+	if (!j.is_object())
+		j = nlohmann::json::object();
+	if (!j.contains("scan_explorer") || !j["scan_explorer"].is_object())
+		j["scan_explorer"] = nlohmann::json::object();
+
+	j["scan_explorer"]["favorite_lines"] = std::vector<std::string>(m_Favourites.begin(), m_Favourites.end());
+
+	std::string error{};
+	if (!FileUtils::WriteFileAtomically(std::filesystem::path(m_SettingsFile.ToStdWstring()), j.dump(4), &error))
+		AppLog::Error("ScanExplorer", "Saving favorite lines failed: " + error);
 }
 
 void ScanExplorerFrame::ChooseDefaultBand()
@@ -908,7 +1102,11 @@ void ScanExplorerFrame::SetBand(double fromKeV, double toKeV, bool fromElementCh
 	m_BandToText->ChangeValue(wxString::Format("%.3f", toKeV));
 
 	if (!fromElementChoice)
+	{
 		m_ElementChoice->SetSelection(0);
+		m_LastElementChoice = 0;
+		UpdateFavouriteButton();
+	}
 
 	m_Heatmap->SetBand(fromKeV, toKeV);
 	UpdateProfileAndFit();
@@ -1069,6 +1267,7 @@ void ScanExplorerFrame::UpdateResultText()
 	m_ResultNote->Wrap(m_Profile->GetSize().GetWidth() > 0 ? m_Profile->GetSize().GetWidth() : FromDIP(420));
 
 	m_MoveButton->Enable(canMove);
+	m_SaveReportButton->Enable(!m_ProfileX.empty());
 	m_MoveButton->SetLabel(canMove
 		? wxString::Format("Move %s to %s", wxString::FromUTF8(m_Scan.axisName), Mm(m_Fit.centre))
 		: wxString("Move to fitted centre"));
@@ -1097,10 +1296,24 @@ void ScanExplorerFrame::OnScanChoice(wxCommandEvent&)
 void ScanExplorerFrame::OnElementChoice(wxCommandEvent&)
 {
 	const int choice = m_ElementChoice->GetSelection();
-	if (choice <= 0 || choice > static_cast<int>(m_ElementLines.size()))
+	if (choice < 0 || choice >= static_cast<int>(m_ElementChoiceLines.size()))
 		return;
 
-	const double energy = m_ElementLines[choice - 1].second;
+	if (m_ElementChoiceLines[choice] == ChoiceSeparator)
+	{
+		// The divider isn't a choice: go back to what was selected.
+		m_ElementChoice->SetSelection(m_LastElementChoice);
+		return;
+	}
+
+	m_LastElementChoice = choice;
+	UpdateFavouriteButton();
+
+	const int line = m_ElementChoiceLines[choice];
+	if (line < 0)
+		return; // "Custom band": keep the current band
+
+	const double energy = m_ElementLines[line].keV;
 	const double half = DetectorFwhmKeV(energy);
 	SetBand(std::max(0.0, energy - half), energy + half, true);
 }
@@ -1136,6 +1349,299 @@ void ScanExplorerFrame::OnMove(wxCommandEvent&)
 	wxString reason{};
 	if (!m_MoveRequest(m_Scan.axisNumber, m_Fit.centre, reason))
 		wxMessageBox(reason, "Move stage", wxOK | wxICON_INFORMATION, this);
+}
+
+/* ======================= Report ======================= */
+
+auto ScanExplorerFrame::BandDescription() const -> wxString
+{
+	const wxString band = wxString::Format(L"%.3f \u2013 %.3f keV", m_BandFrom, m_BandTo);
+	const int line = SelectedElementLine();
+	if (line < 0)
+		return "Custom band " + band;
+	return m_ElementLines[line].label + ",  band " + band;
+}
+
+// A print-ready (white) image: title, the profile with its fit, and below
+// it the result and everything needed to reproduce it.
+auto ScanExplorerFrame::RenderReport() const -> wxBitmap
+{
+	const Palette pal = MakePalette(false);
+	const double s = 2.5;            // drawing scale: 1 DIP on screen = s pixels
+	const int width = 2000;
+	const double margin = 34.0 * s;
+	const double contentWidth = width - 2.0 * margin;
+	const double plotHeight = 430.0 * s;
+
+	const auto font = [](double px, bool bold = false)
+		{
+			wxFontInfo info(wxSize(0, std::max(6, static_cast<int>(std::lround(px)))));
+			info.FaceName("Segoe UI");
+			if (bold)
+				info.Bold();
+			return wxFont(info);
+		};
+	const wxFont titleFont = font(20.0 * s, true);
+	const wxFont subtitleFont = font(12.0 * s);
+	const wxFont resultFont = font(14.0 * s, true);
+	const wxFont bodyFont = font(12.0 * s);
+	const wxFont labelFont = font(12.0 * s, true);
+	const wxFont footerFont = font(10.0 * s);
+
+	/* Text content */
+	const int lineIndex = SelectedElementLine();
+	const wxString title = lineIndex >= 0
+		? wxString::Format(L"Scan profile \u2013 %s", m_ElementLines[lineIndex].label)
+		: wxString(L"Scan profile \u2013 custom energy band");
+
+	wxString subtitle = "Scan " + wxString::FromUTF8(ScanData::DescribeKey(m_Scan.key));
+	if (!m_Scan.axisName.empty())
+		subtitle += L"   \u00B7   axis " + wxString::FromUTF8(m_Scan.axisName);
+	subtitle += wxString::Format(L"   \u00B7   %zu points", m_Scan.points.size());
+
+	wxString result{};
+	wxColour resultColour = pal.text;
+	if (m_Fit.ok)
+	{
+		result = wxString::Format(L"Best position %s  \u00B1 %.3f mm", Mm(m_Fit.centre), m_Fit.centreError);
+		resultColour = pal.good;
+	}
+	else
+	{
+		result = "No fit: " + wxString::FromUTF8(m_Fit.message);
+		resultColour = pal.warning;
+	}
+
+	std::vector<std::pair<wxString, wxString>> rows{};
+	if (m_Fit.ok)
+	{
+		rows.emplace_back("Peak width (FWHM)", wxString::Format("%.3f mm", m_Fit.fwhm));
+		rows.emplace_back(L"Fit quality (R\u00B2)", wxString::Format("%.3f", m_Fit.rSquared));
+	}
+	if (!m_ProfileY.empty())
+	{
+		const auto best = std::max_element(m_ProfileY.begin(), m_ProfileY.end()) - m_ProfileY.begin();
+		rows.emplace_back("Highest single point", Mm(m_ProfileX[best]));
+	}
+	if (m_HasTotalCountsBest)
+		rows.emplace_back("Total-counts maximum", Mm(m_TotalCountsBestPosition) + "   (position the measurement itself would pick)");
+	rows.emplace_back("Energy band", BandDescription());
+	rows.emplace_back("Signal", m_NetCheck->GetValue()
+		? wxString("Net counts/s in the band (background under the peak subtracted)")
+		: wxString("Counts/s in the band (no background subtraction)"));
+	if (!m_Scan.points.empty())
+	{
+		const auto [minP, maxP] = std::minmax_element(m_Scan.points.begin(), m_Scan.points.end(),
+			[](const auto& a, const auto& b) { return a.position < b.position; });
+		wxString points = wxString::Format("%zu points from %s to %s", m_Scan.points.size(), Mm(minP->position), Mm(maxP->position));
+		if (m_Scan.exposureS > 0.0)
+			points += wxString::Format(", %.0f s per point", m_Scan.exposureS);
+		if (m_Scan.plannedPoints > static_cast<int>(m_Scan.points.size()))
+			points += wxString::Format("  (%d of %d planned)", static_cast<int>(m_Scan.points.size()), m_Scan.plannedPoints);
+		rows.emplace_back("Scan points", points);
+	}
+	rows.emplace_back("Scanned axis", m_Scan.axisName.empty() ? wxString("not recorded") : wxString::FromUTF8(m_Scan.axisName));
+	rows.emplace_back("Scan started", wxString::FromUTF8(ScanData::DescribeKey(m_Scan.key)));
+	rows.emplace_back("Data folder", m_Folder);
+	if (!m_Fit.message.empty() && m_Fit.ok)
+		rows.emplace_back("Fit note", wxString::FromUTF8(m_Fit.message));
+
+	const wxString footer = "Saved " + wxDateTime::Now().Format("%Y-%m-%d %H:%M:%S") +
+		L"  \u00B7  VEXOTControl Scan explorer  \u00B7  error bars: Poisson error of the counts; curve: Gaussian fit";
+
+	/* Measure the details block */
+	std::unique_ptr<wxGraphicsContext> measure(wxGraphicsRenderer::GetDefaultRenderer()->CreateMeasuringContext());
+
+	const auto textSize = [&](const wxString& text, const wxFont& f)
+		{
+			measure->SetFont(f, *wxBLACK);
+			wxDouble w{}, h{};
+			measure->GetTextExtent(text.IsEmpty() ? wxString("Ag") : text, &w, &h);
+			return wxSize(static_cast<int>(std::ceil(w)), static_cast<int>(std::ceil(h)));
+		};
+
+	// Greedy word wrap; words longer than a line (paths) are split.
+	const auto wrap = [&](const wxString& text, const wxFont& f, double maxWidth)
+		{
+			std::vector<wxString> lines{};
+			wxString current{};
+			const auto fits = [&](const wxString& t) { return textSize(t, f).GetWidth() <= maxWidth; };
+
+			wxString word{};
+			const auto flushWord = [&]()
+				{
+					if (word.IsEmpty())
+						return;
+					const wxString candidate = current.IsEmpty() ? word : current + " " + word;
+					if (fits(candidate))
+					{
+						current = candidate;
+					}
+					else
+					{
+						if (!current.IsEmpty())
+							lines.push_back(current);
+						current.clear();
+						for (const auto ch : word)
+						{
+							if (!current.IsEmpty() && !fits(current + ch))
+							{
+								lines.push_back(current);
+								current.clear();
+							}
+							current += ch;
+						}
+					}
+					word.clear();
+				};
+
+			for (const auto ch : text)
+			{
+				if (ch == ' ')
+					flushWord();
+				else
+					word += ch;
+			}
+			flushWord();
+			if (!current.IsEmpty() || lines.empty())
+				lines.push_back(current);
+			return lines;
+		};
+
+	double labelWidth = 0.0;
+	for (const auto& row : rows)
+		labelWidth = std::max(labelWidth, static_cast<double>(textSize(row.first, labelFont).GetWidth()));
+	labelWidth += 16.0 * s;
+	const double valueWidth = contentWidth - labelWidth;
+	const double lineHeight = textSize("Ag", bodyFont).GetHeight() * 1.18;
+	const double rowGap = 3.0 * s;
+
+	std::vector<std::vector<wxString>> wrappedValues{};
+	double rowsHeight = 0.0;
+	for (const auto& row : rows)
+	{
+		wrappedValues.push_back(wrap(row.second, bodyFont, valueWidth));
+		rowsHeight += wrappedValues.back().size() * lineHeight + rowGap;
+	}
+
+	const double titleHeight = textSize(title, titleFont).GetHeight();
+	const double subtitleHeight = textSize(subtitle, subtitleFont).GetHeight();
+	const auto footerLines = wrap(footer, footerFont, contentWidth);
+	const double footerLineHeight = textSize("Ag", footerFont).GetHeight() * 1.15;
+	const double resultHeight = textSize(result, resultFont).GetHeight();
+
+	double y = margin;
+	const double plotTop = y + titleHeight + 4.0 * s + subtitleHeight + 14.0 * s;
+	const double resultTop = plotTop + plotHeight + 16.0 * s;
+	const double rowsTop = resultTop + resultHeight + 12.0 * s;
+	const double footerTop = rowsTop + rowsHeight + 14.0 * s;
+	const int height = static_cast<int>(std::ceil(footerTop + footerLines.size() * footerLineHeight + margin));
+
+	/* Draw */
+	wxBitmap bitmap(width, height, 24);
+	{
+		wxMemoryDC dc(bitmap);
+		dc.SetBackground(*wxWHITE_BRUSH);
+		dc.Clear();
+
+		std::unique_ptr<wxGraphicsContext> gc(wxGraphicsContext::Create(dc));
+		if (!gc)
+			return wxNullBitmap;
+		gc->SetAntialiasMode(wxANTIALIAS_DEFAULT);
+
+		gc->SetFont(titleFont, pal.text);
+		gc->DrawText(title, margin, y);
+		y += titleHeight + 4.0 * s;
+		gc->SetFont(subtitleFont, pal.muted);
+		gc->DrawText(subtitle, margin, y);
+
+		m_Profile->Draw(gc.get(), wxRect2DDouble(margin, plotTop, contentWidth, plotHeight), pal, font(12.0 * s), s, false);
+
+		gc->SetFont(resultFont, resultColour);
+		gc->DrawText(result, margin, resultTop);
+
+		// Thin rule between result and details
+		gc->SetPen(gc->CreatePen(wxGraphicsPenInfo(wxColour(0, 0, 0, 40), 1.0 * s)));
+		gc->StrokeLine(margin, rowsTop - 6.0 * s, margin + contentWidth, rowsTop - 6.0 * s);
+
+		double rowY = rowsTop;
+		for (std::size_t i = 0; i < rows.size(); ++i)
+		{
+			gc->SetFont(labelFont, pal.muted);
+			gc->DrawText(rows[i].first, margin, rowY);
+			gc->SetFont(bodyFont, pal.text);
+			for (const auto& line : wrappedValues[i])
+			{
+				gc->DrawText(line, margin + labelWidth, rowY);
+				rowY += lineHeight;
+			}
+			rowY += rowGap;
+		}
+
+		gc->SetFont(footerFont, pal.muted);
+		double footerY = footerTop;
+		for (const auto& line : footerLines)
+		{
+			gc->DrawText(line, margin, footerY);
+			footerY += footerLineHeight;
+		}
+	}
+
+	return bitmap;
+}
+
+void ScanExplorerFrame::OnSaveReport(wxCommandEvent&)
+{
+	if (m_ProfileX.empty() || !m_Profile->HasData())
+		return;
+
+	// Suggested name: scan key and element, e.g. ScanReport_2026-12-02_14H_30M_00S_Fe_Ka.png
+	wxString name = "ScanReport_" + wxString::FromUTF8(m_Scan.key);
+	if (const int line = SelectedElementLine(); line >= 0)
+	{
+		wxString key = wxString::FromUTF8(m_ElementLines[line].key);
+		key.Replace(" ", "_");
+		name += "_" + key;
+	}
+	else
+	{
+		name += wxString::Format("_%.3f-%.3fkeV", m_BandFrom, m_BandTo);
+	}
+	name += ".png";
+
+	wxFileDialog dialog(this, "Save scan report", m_Folder, name, "PNG image (*.png)|*.png",
+		wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
+	if (dialog.ShowModal() != wxID_OK)
+		return;
+
+	wxBusyCursor busy;
+	const wxBitmap bitmap = RenderReport();
+	if (!bitmap.IsOk())
+	{
+		wxMessageBox("The report image could not be drawn.", "Save report", wxOK | wxICON_ERROR, this);
+		return;
+	}
+
+	wxImage image = bitmap.ConvertToImage();
+	// 250 dpi: prints about 20 cm wide, fitting an A4 or Letter page.
+	image.SetOption(wxIMAGE_OPTION_RESOLUTIONUNIT, wxIMAGE_RESOLUTION_INCHES);
+	image.SetOption(wxIMAGE_OPTION_RESOLUTIONX, 250);
+	image.SetOption(wxIMAGE_OPTION_RESOLUTIONY, 250);
+
+	if (!wxImage::FindHandler(wxBITMAP_TYPE_PNG))
+		wxImage::AddHandler(new wxPNGHandler);
+
+	wxString path = dialog.GetPath();
+	if (!path.Lower().EndsWith(".png"))
+		path += ".png";
+
+	if (!image.SaveFile(path, wxBITMAP_TYPE_PNG))
+	{
+		wxMessageBox("Could not save " + path, "Save report", wxOK | wxICON_ERROR, this);
+		return;
+	}
+
+	AppLog::Info("ScanExplorer", "Saved scan report " + path.utf8_string());
 }
 
 void ScanExplorerFrame::OnFollowTimer(wxTimerEvent&)

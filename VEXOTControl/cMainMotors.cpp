@@ -480,7 +480,7 @@ auto cMain::OnOpenScanExplorer(wxCommandEvent& WXUNUSED(evt)) -> void
 			return true;
 		};
 
-	auto* frame = new ScanExplorerFrame(this, darkMode, std::move(moveRequest));
+	auto* frame = new ScanExplorerFrame(this, darkMode, std::move(moveRequest), GetInitializationFilePath());
 	m_ScanExplorer = frame;
 
 	wxString folder = m_OutDirTextCtrl ? m_OutDirTextCtrl->GetValue() : wxString{};

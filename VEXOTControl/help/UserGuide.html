@@ -320,7 +320,7 @@ elements have different best positions.</p>
 
 <h3><a name="explorer-band"><font color="#1F4E79">Choosing the energy band</font></a></h3>
 <ul>
-<li><b>Element line</b> &mdash; pick a line, e.g. <i>Ni L&alpha;</i> or <i>Fe K&alpha;</i>. The band is set to the line energy plus and minus the detector's resolution at that energy. Only lines within the recorded energy range are listed.</li>
+<li><b>Element line</b> &mdash; pick a line, e.g. <i>Ni L&alpha;</i> or <i>Fe K&alpha;</i>. The band is set to the line energy plus and minus the detector's resolution at that energy. Only lines within the recorded energy range are listed. To keep the lines you use at the top, choose one and click the <b>&#9734;</b> button next to the list: it turns into <b>&#9733;</b> and the line is listed first, above <i>All lines</i>. Click <b>&#9733;</b> again to remove it. Favorites are kept between sessions.</li>
 <li><b>From / To (keV)</b> &mdash; type the band edges and press <code>Enter</code>. Dragging on the heatmap fills them in.</li>
 <li><b>Subtract background</b> (on by default) &mdash; counts only the peak: the continuum under the band is estimated from the channels just outside each edge and removed.</li>
 </ul>
@@ -346,6 +346,9 @@ for a peak at the edge, scan again over a range that contains the peak.</p>
 <p>The button <b>Move &lt;axis&gt; to &lt;position&gt;</b> moves the scanned axis to the fitted centre after you confirm.
 It is refused, with the reason, while a capture, measurement or other move is running, or if the axis has no motor.
 It is only offered for scans recorded with this version of the program or later, which record the scanned axis.</p>
+
+<h3><a name="explorer-report"><font color="#1F4E79">Saving a report</font></a></h3>
+<p><b>Save report...</b> saves the profile with its fit as a PNG image on a white background, ready to print or paste into a report. Below the plot it lists the best position with its uncertainty, the peak width (FWHM) and R&sup2;, the highest single point, the energy band and element line, whether the background was subtracted, the scan points, axis, start time and data folder, and when the report was saved. The image prints about 20 cm wide.</p>
 
 <table width="100%" cellpadding="8" cellspacing="0" border="0"><tr><td bgcolor="#E7F5EA">
 <b>Tips.</b>

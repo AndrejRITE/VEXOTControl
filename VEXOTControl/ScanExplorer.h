@@ -9,13 +9,15 @@
 //    Gaussian fit giving the best position for that element
 //  - the spectrum of the selected point
 // It can follow a running measurement and offer to move the scanned axis
-// to the fitted centre.
+// to the fitted centre, and save the profile with its fit as a report image.
 
 #include "wx/wx.h"
 #include "wx/weakref.h"
 
 #include <functional>
 #include <memory>
+#include <set>
+#include <string>
 #include <vector>
 
 #include "ScanData.h"
@@ -32,7 +34,9 @@ public:
 	// Returns false and a reason if the move can't be started.
 	using MoveRequest = std::function<bool(int axisNumber, double position, wxString& reason)>;
 
-	ScanExplorerFrame(wxWindow* parent, bool darkMode, MoveRequest moveRequest);
+	// `settingsFile` is the application's JSON settings file; the favourite
+	// element lines are kept in it under "scan_explorer".
+	ScanExplorerFrame(wxWindow* parent, bool darkMode, MoveRequest moveRequest, const wxString& settingsFile);
 
 	void OpenFolder(const wxString& folder);
 
@@ -45,6 +49,7 @@ public:
 		wxColour window, card, text, muted, grid, accent, fit, point, warning, good;
 	};
 	auto GetPalette() const -> const Palette& { return m_Palette; }
+	static auto MakePalette(bool dark) -> Palette;
 
 private:
 	void BuildUi();
@@ -57,7 +62,16 @@ private:
 	void UpdateResultText();
 	void SetBand(double fromKeV, double toKeV, bool fromElementChoice);
 	void ChooseDefaultBand();
-	void FillElementChoice();
+	void FillElementChoice(int selectLine = -1);
+	void OnToggleFavourite(wxCommandEvent& evt);
+	void UpdateFavouriteButton();
+	auto SelectedElementLine() const -> int; // index into m_ElementLines, or -1
+	void LoadFavourites();
+	void SaveFavourites() const;
+
+	void OnSaveReport(wxCommandEvent& evt);
+	auto RenderReport() const -> wxBitmap;
+	auto BandDescription() const -> wxString;
 
 	void OnBrowse(wxCommandEvent& evt);
 	void OnReload(wxCommandEvent& evt);
@@ -100,12 +114,29 @@ private:
 	wxStaticText* m_ResultText{};
 	wxStaticText* m_ResultNote{};
 	wxButton* m_MoveButton{};
+	wxButton* m_FavouriteButton{};
+	wxButton* m_SaveReportButton{};
 
 	class HeatmapPanel* m_Heatmap{};
 	class ProfilePanel* m_Profile{};
 	cPreviewPanel* m_Spectrum{};
 
-	std::vector<std::pair<wxString, double>> m_ElementLines{}; // label, keV
+	struct ElementLine
+	{
+		wxString label{};  // "Fe Ka  (6.404 keV)" with Greek letters
+		double keV{};
+		std::string key{}; // "Fe Ka" in ASCII, stored in the settings
+	};
+	std::vector<ElementLine> m_ElementLines{};
+	// For each entry of m_ElementChoice: index into m_ElementLines,
+	// ChoiceCustom for "Custom band" or ChoiceSeparator for a divider.
+	std::vector<int> m_ElementChoiceLines{};
+	static constexpr int ChoiceCustom = -1;
+	static constexpr int ChoiceSeparator = -2;
+	int m_LastElementChoice{ 0 };
+
+	wxString m_SettingsFile{};
+	std::set<std::string> m_Favourites{};
 
 	wxTimer m_FollowTimer{};
 };
