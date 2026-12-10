@@ -891,7 +891,9 @@ auto Ketek::ValidateConfiguration(const Configuration& configuration) -> bool
                 configuration.acquisitionValues.end(),
                 [&name](const AcquisitionValue& value)
                 {
-                    if (value.required) return value.name == name;
+                    // Entries with "required": false are disabled and
+                    // must not take part in the validation.
+                    return value.required && value.name == name;
                 }
             );
 
@@ -967,11 +969,15 @@ auto Ketek::ApplyAcquisitionConfiguration(const Configuration& configuration) ->
             configuration.acquisitionValues.end(),
             [](const AcquisitionValue& value)
             {
-                return value.name == "peaking_time";
+                return value.required &&
+                    value.name == "peaking_time";
             }
         );
 
-    if (peakingTimeIt != configuration.acquisitionValues.end())
+    const bool parsetFromPeakingTime =
+        peakingTimeIt != configuration.acquisitionValues.end();
+
+    if (parsetFromPeakingTime)
     {
         unsigned short parset{};
 
@@ -1017,9 +1023,11 @@ auto Ketek::ApplyAcquisitionConfiguration(const Configuration& configuration) ->
         if (acquisitionValue.name == "peaking_time")
             continue;
 
-        // PARSET was derived from peaking_time above.
-        // Do not allow another generic "parset" entry to override it.
-        if (acquisitionValue.name == "parset")
+        // If PARSET was derived from peaking_time above, do not let a
+        // generic "parset" entry override it. Otherwise "parset" is
+        // applied like any other value.
+        if (parsetFromPeakingTime &&
+            acquisitionValue.name == "parset")
             continue;
 
         if (!SetAcquisitionValue(acquisitionValue))
