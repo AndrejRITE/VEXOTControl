@@ -61,7 +61,7 @@ and find the best position for each element separately.</p>
 
 <table cellpadding="6" cellspacing="1" border="0" bgcolor="#C9D3DE" width="100%">
 <tr><td bgcolor="#E6EEF7" width="26%"><b>Part</b></td><td bgcolor="#E6EEF7"><b>What it is for</b></td></tr>
-<tr><td bgcolor="#FFFFFF"><font color="#B36B00"><b>(1)</b></font> <b>Menu bar</b></td><td bgcolor="#FFFFFF"><b>File</b> (open a reference spectrum, Scan Explorer, quit), <b>Edit</b> (single shot, live capture, measurement, Settings), <b>Tools</b> (cursor overlay), <b>Window</b> (maximize, dark mode) and <b>Help</b> (this guide, version, log folder).</td></tr>
+<tr><td bgcolor="#FFFFFF"><font color="#B36B00"><b>(1)</b></font> <b>Menu bar</b></td><td bgcolor="#FFFFFF"><b>File</b> (open a reference spectrum, Scan Explorer, quit), <b>Edit</b> (single shot, live capture, measurement, Settings), <b>Tools</b> (cursor overlay), <b>Window</b> (maximize, dark mode) and <b>Help</b> (this guide, version, and shortcuts to the log, program and user settings folders).</td></tr>
 <tr><td bgcolor="#FFFFFF"><font color="#B36B00"><b>(2)</b></font> <b>Plot header</b></td><td bgcolor="#FFFFFF">Total counts of the captured and reference spectra, the strongest peak, frame rate and detector temperatures.</td></tr>
 <tr><td bgcolor="#FFFFFF"><font color="#B36B00"><b>(3)</b></font> <b>Spectrum plot</b></td><td bgcolor="#FFFFFF">Shows the latest spectrum (<i>Captured</i>) and, optionally, a <i>Reference</i> spectrum loaded from a file. You can zoom, pan, place markers and label peaks. See <a href="#plot">The spectrum plot</a>.</td></tr>
 <tr><td bgcolor="#FFFFFF"><font color="#B36B00"><b>(4)</b></font> <b>Motors</b></td><td bgcolor="#FFFFFF">Move every axis. See <a href="#motors">Moving the stages</a>.</td></tr>
@@ -379,12 +379,13 @@ It is only offered for scans recorded with this version of the program or later,
 <h3><a name="files-settings"><font color="#1F4E79">Settings, workstations and logs</font></a></h3>
 <table cellpadding="6" cellspacing="1" border="0" bgcolor="#C9D3DE" width="100%">
 <tr><td bgcolor="#E6EEF7" width="42%"><b>Location</b></td><td bgcolor="#E6EEF7"><b>Contents</b></td></tr>
-<tr><td bgcolor="#F2F2F2"><code>%APPDATA%\VEXOTControl\VEXOTControl.ini</code></td><td bgcolor="#FFFFFF">Your settings: workstation, motor controller address, exposure, energy range, dark mode, window size and position.</td></tr>
+<tr><td bgcolor="#F2F2F2"><code>%APPDATA%\VEXOTControl\VEXOTControl.ini</code></td><td bgcolor="#FFFFFF">Your settings: workstation, motor controller address, exposure, energy range, dark mode, window size and position. Open the folder with <b>Help &rarr; Open User Settings Folder</b>.</td></tr>
 <tr><td bgcolor="#F2F2F2"><code>src\*.json</code> (next to the program)</td><td bgcolor="#FFFFFF">Workstation files: the station name, the detector serial number and the serial number and steps/mm of the motor on each axis.</td></tr>
 <tr><td bgcolor="#F2F2F2"><code>KetekConfig.json</code>, <code>KETEK.ini</code></td><td bgcolor="#FFFFFF">Detector configuration (next to the program).</td></tr>
 <tr><td bgcolor="#F2F2F2"><code>table.txt</code>, <code>keyfile.sqlite</code></td><td bgcolor="#FFFFFF">Needed by the motor controller library (next to the program).</td></tr>
 <tr><td bgcolor="#F2F2F2"><code>%LOCALAPPDATA%\VEXOTControl\logs\</code></td><td bgcolor="#FFFFFF">Daily log files <code>VEXOTControl_YYYY-MM-DD.log</code>, kept for 30 days. Open the folder with <b>Help &rarr; Open Log Folder</b>. Send the log of the day with any problem report.</td></tr>
 </table>
+<p>The files marked <i>next to the program</i> are in the installation folder; open it with <b>Help &rarr; Open Program Folder</b>. Close VEXOTControl before editing any of these files (the program rewrites its settings file when it closes) and keep a copy of the original: a typo in one of them can stop a workstation or the detector from loading. Changing files in the installation folder may need administrator rights.</p>
 
 <!-- ===================================================================== -->
 <h2><a name="shortcuts"><font color="#1F4E79">Keyboard shortcuts</font></a></h2>
