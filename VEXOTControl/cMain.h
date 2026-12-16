@@ -75,6 +75,8 @@ namespace MainFrameVariables
 		MENUBAR_HELP_ABOUT,
 		MENUBAR_HELP_APPS_VERSION,
 		MENUBAR_HELP_OPEN_LOG_FOLDER,
+		MENUBAR_HELP_OPEN_PROGRAM_FOLDER,
+		MENUBAR_HELP_OPEN_USER_SETTINGS_FOLDER,
 
 		/* Detector X */
 		RIGHT_SC_DET_X_ABS_TE_CTL,
@@ -860,6 +862,10 @@ private:
 	wxString GetLegacyInitializationFilePath() const;
 	auto WriteInitializationJson(const nlohmann::json& configuration) const -> bool;
 	auto OnOpenLogFolder(wxCommandEvent& evt) -> void;
+	// Folder of the executable: KetekConfig.json and src\ workstation files.
+	auto OnOpenProgramFolder(wxCommandEvent& evt) -> void;
+	// Folder of the per-user settings file (VEXOTControl.ini).
+	auto OnOpenUserSettingsFolder(wxCommandEvent& evt) -> void;
 	auto LoadAndMigrateConfigurationEarly() -> bool;
 
 	wxString GetMotorsWebURL() const;

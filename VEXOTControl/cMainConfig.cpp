@@ -49,6 +49,28 @@ auto cMain::OnOpenLogFolder(wxCommandEvent& WXUNUSED(evt)) -> void
 	wxLaunchDefaultApplication(wxString(directory.wstring()));
 }
 
+auto cMain::OnOpenProgramFolder(wxCommandEvent& WXUNUSED(evt)) -> void
+{
+	const wxString directory = wxFileName(wxStandardPaths::Get().GetExecutablePath()).GetPath();
+
+	if (!wxLaunchDefaultApplication(directory))
+		wxMessageBox("Can't open the program folder:\n" + directory, "Open Program Folder", wxOK | wxICON_WARNING, this);
+}
+
+auto cMain::OnOpenUserSettingsFolder(wxCommandEvent& WXUNUSED(evt)) -> void
+{
+	const wxString directory = wxFileName(GetInitializationFilePath()).GetPath();
+
+	if (!wxDir::Exists(directory))
+	{
+		wxMessageBox("The user settings folder doesn't exist yet:\n" + directory, "Open User Settings Folder", wxOK | wxICON_INFORMATION, this);
+		return;
+	}
+
+	if (!wxLaunchDefaultApplication(directory))
+		wxMessageBox("Can't open the user settings folder:\n" + directory, "Open User Settings Folder", wxOK | wxICON_WARNING, this);
+}
+
 auto cMain::LoadAndMigrateConfigurationEarly() -> bool
 {
 	const wxString iniPath = GetInitializationFilePath();

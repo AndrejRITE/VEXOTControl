@@ -19,6 +19,8 @@ EVT_MENU(MainFrameVariables::ID::MENUBAR_WINDOW_FULLSCREEN, cMain::OnFullScreen)
 EVT_MENU(MainFrameVariables::ID::MENUBAR_HELP_USER_GUIDE, cMain::OnOpenUserGuide)
 EVT_MENU(MainFrameVariables::ID::MENUBAR_HELP_APPS_VERSION, cMain::OnApplicationVersion)
 EVT_MENU(MainFrameVariables::ID::MENUBAR_HELP_OPEN_LOG_FOLDER, cMain::OnOpenLogFolder)
+EVT_MENU(MainFrameVariables::ID::MENUBAR_HELP_OPEN_PROGRAM_FOLDER, cMain::OnOpenProgramFolder)
+EVT_MENU(MainFrameVariables::ID::MENUBAR_HELP_OPEN_USER_SETTINGS_FOLDER, cMain::OnOpenUserSettingsFolder)
 EVT_MAXIMIZE(cMain::OnMaximizeButton)
 
 /* Detector X */
@@ -542,6 +544,22 @@ void cMain::CreateMenuBarOnFrame()
 				MainFrameVariables::ID::MENUBAR_HELP_OPEN_LOG_FOLDER,
 				"Open Log Folder",
 				"Show the folder with the application log files"
+			);
+		}
+
+		// Folders with the configuration files
+		{
+			m_MenuBar->menu_help->Append
+			(
+				MainFrameVariables::ID::MENUBAR_HELP_OPEN_PROGRAM_FOLDER,
+				"Open Program Folder",
+				"Show the program folder with KetekConfig.json and the src\\ workstation files"
+			);
+			m_MenuBar->menu_help->Append
+			(
+				MainFrameVariables::ID::MENUBAR_HELP_OPEN_USER_SETTINGS_FOLDER,
+				"Open User Settings Folder",
+				"Show the folder with this user's settings file (" + m_AppName + ".ini)"
 			);
 		}
 	}
